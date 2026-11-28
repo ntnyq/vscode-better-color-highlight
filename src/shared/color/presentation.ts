@@ -139,7 +139,7 @@ export function formatColorPresentation(
  */
 export function parseResolvedColor(color: string): RgbaColor | null {
   const match = color.match(
-    /^rgba?\(\s*(?<red>\d+)\s*,\s*(?<green>\d+)\s*,\s*(?<blue>\d+)(?:\s*,\s*(?<alpha>[\d.]+))?\s*\)$/u,
+    /^rgba?\(\s*(?<red>\d+)\s*,\s*(?<green>\d+)\s*,\s*(?<blue>\d+)(?:\s*,\s*(?<alpha>\d+(?:\.\d*)?|\.\d+))?\s*\)$/u,
   )
   if (!match?.groups) {
     return null

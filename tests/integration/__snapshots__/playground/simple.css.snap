@@ -522,6 +522,40 @@
         "border": null,
         "overviewRulerColor": "rgb(255, 102, 0)"
       }
+    },
+    {
+      "index": 30,
+      "line": 144,
+      "column": 4,
+      "text": "255 0 0",
+      "range": [
+        2676,
+        2683
+      ],
+      "color": "rgb(255, 0, 0)",
+      "render": {
+        "backgroundColor": "rgb(255, 0, 0)",
+        "color": "#000000",
+        "border": null,
+        "overviewRulerColor": "rgb(255, 0, 0)"
+      }
+    },
+    {
+      "index": 31,
+      "line": 145,
+      "column": 4,
+      "text": "210 60% 50%",
+      "range": [
+        2687,
+        2698
+      ],
+      "color": "rgb(51, 127, 204)",
+      "render": {
+        "backgroundColor": "rgb(51, 127, 204)",
+        "color": "#000000",
+        "border": null,
+        "overviewRulerColor": "rgb(51, 127, 204)"
+      }
     }
   ]
 }

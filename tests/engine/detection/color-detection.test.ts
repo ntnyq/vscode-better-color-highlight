@@ -65,4 +65,19 @@ describe(runColorDetectors, () => {
     await expect(promise).resolves.toStrictEqual([])
     expect(second).not.toHaveBeenCalled()
   })
+
+  it('retains results when a cancellable detector returns many matches', async () => {
+    const matches = Array.from({ length: 150_000 }, (_, index) => ({
+      start: index * 5,
+      end: index * 5 + 4,
+      color: 'rgb(170, 187, 204)',
+    }))
+    const result = await runColorDetectors({
+      context: { ...context, signal: { isCancellationRequested: false } },
+      detectors: [() => matches],
+      text: '#abc '.repeat(matches.length),
+    })
+    expect(result).toHaveLength(matches.length)
+    expect(result.at(-1)).toBe(matches.at(-1))
+  })
 })

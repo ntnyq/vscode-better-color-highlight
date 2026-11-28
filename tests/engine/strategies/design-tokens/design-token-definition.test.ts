@@ -352,6 +352,7 @@ color:
     ).resolves.toMatchObject({
       targetFilePath: '/workspace/palette.yaml',
       targetSelectionRange: rangeOf(dependency, 'brand'),
+      targetText: dependency,
     })
   })
 
@@ -378,6 +379,7 @@ $ref: './palette.json#/brand/$value'
     ).resolves.toMatchObject({
       targetFilePath: '/workspace/palette.json',
       targetSelectionRange: rangeOf(dependency, 'brand'),
+      targetText: dependency,
     })
   })
 

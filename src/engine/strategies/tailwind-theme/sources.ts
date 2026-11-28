@@ -1,16 +1,16 @@
 import { STYLE_LANGUAGES } from '../../../shared/constants'
 import {
-  dirnameWorkspacePath,
   extnameWorkspacePath,
   findWorkspaceFiles,
   getWorkspacePathIdentity,
   isAbsoluteWorkspacePath,
+  isWorkspaceGlob,
   readWorkspaceFile,
+  resolveWorkspaceGlob,
   resolveWorkspacePath,
   statWorkspaceFile,
   workspacePathIsDirectory,
 } from '../../../shared/workspace/file-system'
-import type { WorkspaceFindFilesPattern } from '../../../shared/workspace/file-system'
 import type { WorkspaceReadBudget } from '../../../shared/workspace/read-budget'
 import type { CancellationSignal, StrategyContext } from '../../detection'
 import {
@@ -19,7 +19,6 @@ import {
   type ParsedTailwindThemeSource,
 } from './parser'
 
-const GLOB_META_REGEX = /[*?[\]{}]/u
 const MAX_THEME_FILES = 32
 const MAX_IMPORT_DEPTH = 5
 const MAX_THEME_FILE_SIZE = 512 * 1024
@@ -168,7 +167,10 @@ async function visitTailwindThemeSource(
   if (context.signal?.isCancellationRequested || sourceText === null) {
     return
   }
-  const source = parseTailwindThemeSource(sourceText, filePath)
+  const source = {
+    ...parseTailwindThemeSource(sourceText, filePath),
+    sourceText,
+  }
   if (depth < MAX_IMPORT_DEPTH) {
     for (const directive of source.directives) {
       if (context.signal?.isCancellationRequested) {
@@ -205,10 +207,9 @@ async function expandConfiguredPath(
     return []
   }
   try {
-    if (isGlobPath(configuredPath)) {
-      const normalized = configuredPath.replaceAll('\\', '/')
+    if (isWorkspaceGlob(configuredPath)) {
       const matches = await findWorkspaceFiles(
-        resolveGlob(baseFilePath, normalized),
+        resolveWorkspaceGlob(configuredPath, baseFilePath),
         limit,
       )
       return signal?.isCancellationRequested ? [] : matches
@@ -235,33 +236,6 @@ async function expandConfiguredPath(
   } catch {
     return []
   }
-}
-
-/**
- * Split a configured glob into its workspace base path and search pattern.
- */
-function resolveGlob(
-  baseFilePath: string,
-  configuredPath: string,
-): WorkspaceFindFilesPattern {
-  if (!isAbsoluteWorkspacePath(configuredPath)) {
-    return {
-      basePath: dirnameWorkspacePath(baseFilePath),
-      pattern: configuredPath,
-    }
-  }
-
-  const segments = configuredPath.split('/')
-  const globIndex = segments.findIndex(isGlobPath)
-  return globIndex <= 0
-    ? {
-        basePath: dirnameWorkspacePath(configuredPath),
-        pattern: segments.at(-1) ?? configuredPath,
-      }
-    : {
-        basePath: segments.slice(0, globIndex).join('/') || '/',
-        pattern: segments.slice(globIndex).join('/'),
-      }
 }
 
 /**
@@ -350,11 +324,4 @@ function supportsCurrentDocumentDirectives(context: StrategyContext): boolean {
     STYLE_LANGUAGES.has(context.languageId) ||
     Boolean(context.filePath && isEmbeddedStyleFilePath(context.filePath))
   )
-}
-
-/**
- * Check whether a path contains glob metacharacters.
- */
-function isGlobPath(filePath: string): boolean {
-  return GLOB_META_REGEX.test(filePath)
 }

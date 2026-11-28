@@ -384,6 +384,9 @@ and virtual workspaces when their files are readable by VS Code.
 - [x] JSON / JSONC / `.tokens` Design Tokens：legacy color strings and DTCG structured colors
 - [x] YAML Design Tokens：DTCG structured colors
 
+Bare RGB and HSL triplets support previews and copying. They keep their original
+channel-list syntax for use in expressions such as `rgb(var(--color-rgb))`.
+
 ### 📦 Language-aware packed colors
 
 <details>

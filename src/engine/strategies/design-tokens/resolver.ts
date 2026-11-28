@@ -5,6 +5,7 @@ import type { DesignTokenEntry, ParsedDesignTokenDocument } from './types'
 export interface DesignTokenSource {
   readonly document: ParsedDesignTokenDocument
   readonly filePath: string
+  readonly sourceText?: string
   readonly tokenIndex: ReadonlyMap<string, DesignTokenEntry | null>
 }
 
@@ -189,15 +190,20 @@ export function getDesignTokenCurlyReferencePath(
  * Parse an RFC 6901 pointer encoded as a URI fragment.
  */
 export function parseDesignTokenPointer(reference: string): string[] | null {
-  if (reference === '#') {
-    return []
-  }
-  if (!reference.startsWith('#/')) {
+  if (!reference.startsWith('#')) {
     return null
   }
 
   try {
-    return decodeURIComponent(reference.slice(2))
+    const pointer = decodeURIComponent(reference.slice(1))
+    if (!pointer) {
+      return []
+    }
+    if (!pointer.startsWith('/') || /~(?![01])/u.test(pointer)) {
+      return null
+    }
+    return pointer
+      .slice(1)
       .split('/')
       .map(segment => segment.replaceAll('~1', '/').replaceAll('~0', '~'))
   } catch {
@@ -228,7 +234,10 @@ export function resolveDesignTokenPointerValue(
   let current = root
   for (const segment of segments) {
     if (Array.isArray(current)) {
-      if (!/^\d+$/u.test(segment) || Number(segment) >= current.length) {
+      if (
+        !/^(?:0|[1-9]\d*)$/u.test(segment) ||
+        Number(segment) >= current.length
+      ) {
         return { found: false }
       }
       current = current[Number(segment)]

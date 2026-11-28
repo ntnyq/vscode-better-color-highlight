@@ -163,7 +163,12 @@ describe('workspace palette scanner', () => {
 
     const result = await scan()
 
-    expect(findFiles).toHaveBeenCalledWith('**/*', defaultExclude, 257)
+    expect(findFiles).toHaveBeenCalledWith(
+      '**/*',
+      defaultExclude,
+      257,
+      expect.objectContaining({ isCancellationRequested: false }),
+    )
     expect(result?.truncated).toBe(true)
     expect(result?.occurrenceTruncated).toBe(false)
     expect(result?.scannedFileCount).toBe(256)
@@ -459,7 +464,7 @@ describe('workspace palette scanner', () => {
 
   it('keeps direct scanning untrusted and resolves real CSS dependencies only when trusted', async () => {
     const entryUri = uri('memfs:///entry.css')
-    const dependencyUri = uri('memfs:/tokens.css')
+    const dependencyUri = uri('memfs:///tokens.css')
     const entryText = '.example { color: #ff0000; background: var(--brand); }'
     const dependencyText = ':root { --brand: #336699; }'
     findFiles.mockResolvedValue([entryUri])

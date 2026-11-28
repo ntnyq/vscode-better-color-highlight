@@ -465,6 +465,36 @@ describe('useCommands', () => {
     expect(replace).toHaveBeenCalledWith(expect.any(Object), 'rgb(255, 0, 0)')
   })
 
+  it('rejects edits with malformed offsets, source lengths, or alpha deltas', async () => {
+    vi.resetModules()
+    replace.mockClear()
+    sourceText = '#f00'
+    const { useCommands } = await import('../../src/extension/commands')
+    useCommands()
+    const payload = {
+      originalText: sourceText,
+      range: { start: 0, end: sourceText.length },
+      uri: 'file:///tmp/example.css',
+      value: '#00f',
+    }
+    const replaceColor = registeredCommands.get(
+      'color-highlight.replaceColorAsHex',
+    )
+    await replaceColor?.({ ...payload, range: { start: 0.1, end: 4.1 } })
+    await replaceColor?.({
+      ...payload,
+      originalText: '',
+      range: { start: 0, end: 0 },
+    })
+    await replaceColor?.({ ...payload, range: { start: 0, end: 5 } })
+    await registeredCommands.get('color-highlight.adjustColorAlpha')?.({
+      ...payload,
+      originalColor: 'rgb(255, 0, 0)',
+      delta: Number.NaN,
+    })
+    expect(replace).not.toHaveBeenCalled()
+  })
+
   it.each([
     'rgb(calc(64 + 64) max(16, 32) clamp(0, 64, 255))',
     'rgb(from red min(r, 128) max(g, 32) clamp(0, calc(b + 64), 255))',

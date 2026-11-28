@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { getColorPresentations } from '../../../src/shared/color/presentation'
 
 describe(getColorPresentations, () => {
+  it.each(['.', '0..5'])('rejects the invalid alpha value %s', alpha => {
+    expect(getColorPresentations(`rgba(255, 0, 0, ${alpha})`)).toBeNull()
+  })
+
   it('formats rgba colors as hex, rgb, hsl, oklch, and alpha text', () => {
     expect(getColorPresentations('rgba(255, 0, 0, 0.5)')).toStrictEqual({
       alpha: '50%',

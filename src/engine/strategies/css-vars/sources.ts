@@ -1,21 +1,20 @@
 import {
-  dirnameWorkspacePath,
   extnameWorkspacePath,
   findWorkspaceFiles,
   isAbsoluteWorkspacePath,
+  isWorkspaceGlob,
   readWorkspaceFile,
+  resolveWorkspaceGlob,
   resolveWorkspacePath,
   statWorkspaceFile,
   workspacePathIsDirectory,
 } from '../../../shared/workspace/file-system'
-import type { WorkspaceFindFilesPattern } from '../../../shared/workspace/file-system'
 import type { WorkspaceReadBudget } from '../../../shared/workspace/read-budget'
 import type { CancellationSignal } from '../../detection'
 import type { CssVarDeclaration } from './parser'
 import { collectCssVarDeclarations } from './parser'
 
 const CSS_VAR_SOURCE_EXTENSIONS = new Set(['.css', '.scss', '.less'])
-const GLOB_META_REGEX = /[*?[\]{}]/u
 const MAX_CSS_VAR_SOURCE_FILES = 64
 const MAX_CSS_VAR_SOURCE_FILE_SIZE = 512 * 1024
 const MAX_CSS_VAR_SOURCE_CACHE_SIZE = 256
@@ -77,10 +76,13 @@ export async function loadCssVarSourceDeclarations(
 
     const fileDeclarations = collectCssVarDeclarations(text, {
       filePath,
+      includeSourceText: true,
       sourceOrderOffset,
       trustedSelectors: options.trustedSelectors,
     })
-    declarations.push(...fileDeclarations)
+    for (const declaration of fileDeclarations) {
+      declarations.push(declaration)
+    }
     sourceOrderOffset += fileDeclarations.length
   }
 
@@ -166,12 +168,10 @@ async function expandCssVarSourcePath(
   if (signal?.isCancellationRequested) {
     return []
   }
-  if (isGlobPath(sourcePath)) {
-    const normalizedSourcePath = normalizeCssVarSourceGlobPath(sourcePath)
-
+  if (isWorkspaceGlob(sourcePath)) {
     try {
       const matches = await findWorkspaceFiles(
-        resolveCssVarSourceGlob(baseFilePath, normalizedSourcePath),
+        resolveWorkspaceGlob(sourcePath, baseFilePath),
         MAX_CSS_VAR_SOURCE_FILES,
       )
       return signal?.isCancellationRequested ? [] : matches
@@ -195,53 +195,6 @@ async function expandCssVarSourcePath(
   }
 
   return [filePath]
-}
-
-/**
- * Resolve a configured glob relative to the current file.
- *
- * @param baseFilePath - Current document file path or URI
- * @param sourcePath - Configured glob path
- * @returns VS Code findFiles pattern
- */
-function resolveCssVarSourceGlob(
-  baseFilePath: string,
-  sourcePath: string,
-): WorkspaceFindFilesPattern {
-  if (!isAbsoluteWorkspacePath(sourcePath)) {
-    return {
-      basePath: dirnameWorkspacePath(baseFilePath),
-      pattern: sourcePath,
-    }
-  }
-
-  return splitAbsoluteCssVarSourceGlob(sourcePath)
-}
-
-/**
- * Split an absolute glob into a static base path and relative pattern.
- *
- * @param sourcePath - Absolute glob path
- * @returns VS Code relative pattern components
- */
-function splitAbsoluteCssVarSourceGlob(
-  sourcePath: string,
-): WorkspaceFindFilesPattern {
-  const normalizedSourcePath = normalizeCssVarSourceGlobPath(sourcePath)
-  const segments = normalizedSourcePath.split('/')
-  const globIndex = segments.findIndex(segment => isGlobPath(segment))
-
-  if (globIndex <= 0) {
-    return {
-      basePath: dirnameWorkspacePath(normalizedSourcePath),
-      pattern: segments.at(-1) ?? normalizedSourcePath,
-    }
-  }
-
-  return {
-    basePath: segments.slice(0, globIndex).join('/') || '/',
-    pattern: segments.slice(globIndex).join('/'),
-  }
 }
 
 /**
@@ -365,26 +318,6 @@ function isCssLikeSourcePath(filePath: string): boolean {
   return CSS_VAR_SOURCE_EXTENSIONS.has(
     extnameWorkspacePath(filePath).toLowerCase(),
   )
-}
-
-/**
- * Check whether a path contains glob metacharacters.
- *
- * @param filePath - Candidate path
- * @returns Whether the path should be treated as a glob
- */
-function isGlobPath(filePath: string): boolean {
-  return GLOB_META_REGEX.test(filePath)
-}
-
-/**
- * Normalize a configured glob path to slash separators.
- *
- * @param filePath - Raw configured path
- * @returns Glob path with forward slashes
- */
-function normalizeCssVarSourceGlobPath(filePath: string): string {
-  return filePath.replaceAll('\\', '/')
 }
 
 /**

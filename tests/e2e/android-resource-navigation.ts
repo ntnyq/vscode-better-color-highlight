@@ -24,7 +24,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
   const layoutUri = Uri.joinPath(root, 'res/layout/main.xml')
   const qualifierUri = Uri.joinPath(root, 'res/values-night/colors.xml')
   const colors =
-    '<!-- 前置 🎨 -->\n<resources>\n  <color name="brand">#80ff0000</color>\n</resources>'
+    '<!-- 前置 🎨 -->\r\n<resources>\n  <color name="brand">#80ff0000</color>\n</resources>'
   const source =
     '<!-- 前置 🎨 -->\n<TextView android:textColor="@color/alias"/>'
   const config = workspace.getConfiguration('color-highlight')
@@ -80,6 +80,10 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
       'Expected precise reference',
     )
     const target = await workspace.openTextDocument(colorsUri)
+    assertCondition(
+      target.getText() !== colors,
+      'Expected the host to normalize mixed line endings',
+    )
     assertCondition(
       link.targetSelectionRange,
       'Expected a declaration selection range',

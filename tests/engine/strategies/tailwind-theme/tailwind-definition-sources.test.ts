@@ -206,6 +206,7 @@ describe('tailwind definition source loading', () => {
         end: rangeOf(colors, '#abcdef').end,
       },
       targetSelectionRange: rangeOf(colors, '--color-base'),
+      targetText: colors,
     })
   })
 })

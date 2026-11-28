@@ -6,6 +6,8 @@ import {
   basenameWorkspacePath,
   dirnameWorkspacePath,
   isAbsoluteWorkspacePath,
+  isWorkspaceGlob,
+  resolveWorkspaceGlob,
 } from '../shared/workspace/file-system'
 import { config } from './config'
 
@@ -15,7 +17,6 @@ const STYLESHEET_PATH_REGEX = /\.(?:css|less|sass|scss)$/iu
 const TOKEN_PATH_REGEX = /\.(?:json|jsonc|tokens|yaml|yml)$/iu
 const DEPENDENCY_FILE_PATH_REGEX =
   /\.(?:css|json|jsonc|less|sass|scss|tokens|yaml|yml)$/iu
-const GLOB_CHARACTER_REGEX = /[*?[\]{}]/u
 const DEPENDENCY_INVALIDATION_DEBOUNCE_MS = 100
 
 /**
@@ -116,19 +117,27 @@ export function useColorDependencyRevision(): Readonly<Ref<number>> {
       invalidate(document.uri)
     }
   }
-  const documentChangeDisposable = workspace.onDidChangeTextDocument(event =>
-    invalidateDocument(event.document),
-  )
+  const documentChangeDisposable = workspace.onDidChangeTextDocument(event => {
+    if (event.contentChanges.length > 0) {
+      invalidateDocument(event.document)
+    }
+  })
   const documentOpenDisposable =
     workspace.onDidOpenTextDocument(invalidateDocument)
   const documentCloseDisposable =
     workspace.onDidCloseTextDocument(invalidateDocument)
+  const trustDisposable = workspace.onDidGrantWorkspaceTrust(() => {
+    if (isCrossFileResolutionEnabled()) {
+      revision.value++
+    }
+  })
 
   onDeactivate(() => {
     stopConfigWatch()
     documentChangeDisposable.dispose()
     documentOpenDisposable.dispose()
     documentCloseDisposable.dispose()
+    trustDisposable.dispose()
     disposeWatcher()
   })
 
@@ -190,17 +199,8 @@ function getExternalWatcherPattern(
   }
 
   const normalized = value.replaceAll('\\', '/')
-  const globIndex = normalized.search(GLOB_CHARACTER_REGEX)
-  if (globIndex >= 0) {
-    const slashIndex = normalized.lastIndexOf('/', globIndex)
-    if (slashIndex === -1) {
-      return null
-    }
-
-    return {
-      basePath: normalized.slice(0, slashIndex) || '/',
-      pattern: normalized.slice(slashIndex + 1),
-    }
+  if (isWorkspaceGlob(normalized)) {
+    return resolveWorkspaceGlob(normalized)
   }
 
   if (!isDirectory && DEPENDENCY_FILE_PATH_REGEX.test(normalized)) {

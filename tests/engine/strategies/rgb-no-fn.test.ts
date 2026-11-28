@@ -24,6 +24,7 @@ describe(findRgbNoFunction, () => {
         start: prefix.length,
         end: prefix.length + 9,
         color: 'rgb(128, 64, 32)',
+        editMode: 'read-only',
       },
     ])
   })
@@ -33,15 +34,43 @@ describe(findRgbNoFunction, () => {
     expect(result).toHaveLength(1)
   })
 
+  it('finds a complete triplet after a number with a different delimiter', () => {
+    const source = 'values: 9, 128 64 32;'
+    const start = source.indexOf('128')
+    expect(findRgbNoFunction(source)).toStrictEqual([
+      {
+        start,
+        end: start + 9,
+        color: 'rgb(128, 64, 32)',
+        editMode: 'read-only',
+      },
+    ])
+  })
+
   it('rejects out-of-range values', () => {
     const result = findRgbNoFunction('color: 300, 0, 0;')
     expect(result).toHaveLength(0)
   })
 
+  it.each([
+    '. 64 32',
+    '1..2 64 32',
+    '-1 64 32',
+    'value128 64 32',
+    '1\r2\r3',
+    '1 2, 3',
+  ])('rejects invalid or partial bare RGB triplets: %s', source =>
+    expect(findRgbNoFunction(source)).toStrictEqual([]),
+  )
+
+  it('recognizes a triplet at the end of a line', () => {
+    expect(findRgbNoFunction('128 64 32\nnext')).toHaveLength(1)
+  })
+
   it('finds bare RGB triplets before an XML closing tag', () => {
     const result = findRgbNoFunction('<color>123, 234, 12</color>')
     expect(result).toStrictEqual([
-      { start: 7, end: 19, color: 'rgb(123, 234, 12)' },
+      { start: 7, end: 19, color: 'rgb(123, 234, 12)', editMode: 'read-only' },
     ])
   })
 })

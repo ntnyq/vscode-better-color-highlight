@@ -4,7 +4,7 @@ import type { WorkspaceColorOccurrence, WorkspacePaletteResult } from './types'
 
 type WorkspaceScanStats = Omit<WorkspacePaletteResult, 'groups'>
 
-const MAX_COLOR_GROUP_COUNT = 1024
+export const MAX_PALETTE_COLOR_COUNT = 1024
 
 interface MutableWorkspaceColorGroup {
   readonly color: string
@@ -24,11 +24,6 @@ export function groupWorkspaceColorOccurrences(
   let occurrenceTruncated = stats.occurrenceTruncated
 
   for (const occurrence of occurrences) {
-    const presentations = getColorPresentations(occurrence.color)
-    if (!presentations) {
-      continue
-    }
-
     const occurrenceKey = `${occurrence.uri}:${occurrence.start}:${occurrence.end}:${occurrence.color}`
     if (seenOccurrences.has(occurrenceKey)) {
       continue
@@ -38,15 +33,21 @@ export function groupWorkspaceColorOccurrences(
     const group = groups.get(occurrence.color)
     if (group) {
       group.occurrences.push(occurrence)
-    } else if (groups.size >= MAX_COLOR_GROUP_COUNT) {
-      occurrenceTruncated = true
-    } else {
-      groups.set(occurrence.color, {
-        color: occurrence.color,
-        occurrences: [occurrence],
-        presentations,
-      })
+      continue
     }
+    const presentations = getColorPresentations(occurrence.color)
+    if (!presentations) {
+      continue
+    }
+    if (groups.size >= MAX_PALETTE_COLOR_COUNT) {
+      occurrenceTruncated = true
+      continue
+    }
+    groups.set(occurrence.color, {
+      color: occurrence.color,
+      occurrences: [occurrence],
+      presentations,
+    })
   }
 
   for (const group of groups.values()) {

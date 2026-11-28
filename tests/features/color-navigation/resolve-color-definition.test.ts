@@ -118,6 +118,7 @@ describe('resolveColorDefinition', () => {
     ['scss', '$brand: #f00; a { color: $brand; }', '$brand; }'],
     ['less', '@brand: #f00; a { color: @brand; }', '@brand; }'],
     ['stylus', '$brand = #f00\na\n  color $brand', '$brand'],
+    ['styl', '$brand = #f00\na\n  color $brand', '$brand'],
     [
       'json',
       '{"brand":{"$type":"color","$value":{"colorSpace":"srgb","components":[1,0,0]}},"alias":{"$value":"{brand}"}}',

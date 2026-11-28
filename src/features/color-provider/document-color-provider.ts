@@ -57,6 +57,7 @@ export async function provideDocumentColors(
   }
 
   const text = document.getText()
+  const version = document.version
   if (config.maxFileSize > 0 && text.length > config.maxFileSize) {
     return []
   }
@@ -90,7 +91,11 @@ export async function provideDocumentColors(
     text,
   })
 
-  if (cancellationToken.isCancellationRequested) {
+  if (
+    cancellationToken.isCancellationRequested ||
+    document.isClosed ||
+    document.version !== version
+  ) {
     return []
   }
 

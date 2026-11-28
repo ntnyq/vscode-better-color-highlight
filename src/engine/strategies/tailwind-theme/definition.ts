@@ -32,8 +32,8 @@ export async function resolveTailwindColorDefinition(
     return null
   }
 
-  const selectionRange = findSourceNameRange(sources, source)
-  if (!selectionRange) {
+  const definition = findSourceDefinition(sources, source)
+  if (!definition) {
     return null
   }
 
@@ -41,7 +41,10 @@ export async function resolveTailwindColorDefinition(
     originRange: { start: utility.start, end: utility.end },
     targetFilePath: source.filePath,
     targetRange: source.range,
-    targetSelectionRange: selectionRange,
+    targetSelectionRange: definition.nameRange,
+    ...(definition.sourceText === undefined
+      ? {}
+      : { targetText: definition.sourceText }),
   }
 }
 
@@ -74,19 +77,25 @@ function getThemeColorName(utility: TailwindColorUtility): string | null {
 }
 
 /**
- * Find the declaration name range corresponding to a resolved theme value.
+ * Find the declaration name range and source snapshot for a resolved theme value.
  */
-function findSourceNameRange(
+function findSourceDefinition(
   sources: readonly ParsedTailwindThemeSource[],
   target: TailwindRangedValue,
-): TailwindSourceRange | null {
+): {
+  readonly nameRange: TailwindSourceRange
+  readonly sourceText?: string
+} | null {
   for (const source of sources) {
     if (source.filePath !== target.filePath) {
       continue
     }
     for (const declaration of source.themeDeclarations) {
       if (sameRange(declaration.range, target.range)) {
-        return declaration.nameRange
+        return {
+          nameRange: declaration.nameRange,
+          sourceText: source.sourceText,
+        }
       }
     }
     for (const declaration of source.customProperties) {
@@ -95,7 +104,10 @@ function findSourceNameRange(
         end: declaration.valueRange.end,
       }
       if (sameRange(range, target.range)) {
-        return declaration.nameRange
+        return {
+          nameRange: declaration.nameRange,
+          sourceText: source.sourceText,
+        }
       }
     }
   }

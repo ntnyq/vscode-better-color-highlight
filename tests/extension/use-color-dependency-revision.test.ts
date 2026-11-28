@@ -76,6 +76,9 @@ vi.mock(
       },
       workspace: {
         createFileSystemWatcher,
+        onDidGrantWorkspaceTrust: vi.fn<
+          (handler: DisposeFn) => { dispose: DisposeFn }
+        >(() => ({ dispose: vi.fn<DisposeFn>() })),
         onDidOpenTextDocument: vi.fn<
           (
             listener: (document: Vscode.TextDocument) => void,
@@ -152,7 +155,10 @@ describe('useColorDependencyRevision', () => {
       await import('../../src/extension/color-dependency-revision')
     const revision = useColorDependencyRevision()
 
-    documentChangeHandler({ document: { uri: { path: '/tokens.css' } } })
+    documentChangeHandler({
+      contentChanges: [{}],
+      document: { uri: { path: '/tokens.css' } },
+    })
     fileChangeHandler({ path: '/tokens.yaml' })
     fileChangeHandler({ path: '/theme.tokens' })
     fileChangeHandler({ path: '/notes.txt' })
@@ -161,6 +167,32 @@ describe('useColorDependencyRevision', () => {
     await vi.advanceTimersByTimeAsync(100)
     expect(revision.value).toBe(1)
     expect(deactivateHandlers).toHaveLength(1)
+    vi.useRealTimers()
+  })
+
+  it('ignores document state changes and refreshes when trust is granted', async () => {
+    vi.useFakeTimers()
+    deactivateHandlers.length = 0
+    vi.resetModules()
+    const { workspace } = await import('vscode')
+    const { useColorDependencyRevision } =
+      await import('../../src/extension/color-dependency-revision')
+    const revision = useColorDependencyRevision()
+    const trust = vi.mocked(workspace.onDidGrantWorkspaceTrust)
+
+    documentChangeHandler({
+      contentChanges: [],
+      document: { uri: { path: '/tokens.css' } },
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(revision.value).toBe(0)
+
+    trust.mock.calls.at(-1)?.[0]()
+    expect(revision.value).toBe(1)
+    for (const dispose of deactivateHandlers.splice(0)) {
+      dispose()
+    }
+    expect(trust.mock.results.at(-1)?.value.dispose).toHaveBeenCalledTimes(1)
     vi.useRealTimers()
   })
 
@@ -212,14 +244,14 @@ describe('useColorDependencyRevision', () => {
     configSnapshot.resolveCssVariablesAcrossFiles = true
     configSnapshot.resolveDesignTokensAcrossFiles = false
     configSnapshot.cssVariablePaths = ['/shared/tokens.css']
-    configSnapshot.tailwindStylesheetPaths = ['/themes/*/theme.css']
+    configSnapshot.tailwindStylesheetPaths = ['/themes/*/theme.css', 'C:/*.css']
     vi.resetModules()
 
     const { useColorDependencyRevision } =
       await import('../../src/extension/color-dependency-revision')
     useColorDependencyRevision()
 
-    expect(createFileSystemWatcher).toHaveBeenCalledTimes(3)
+    expect(createFileSystemWatcher).toHaveBeenCalledTimes(4)
     expect(createFileSystemWatcher.mock.calls[1]?.[0]).toMatchObject({
       base: { path: '/shared' },
       pattern: 'tokens.css',
@@ -227,6 +259,10 @@ describe('useColorDependencyRevision', () => {
     expect(createFileSystemWatcher.mock.calls[2]?.[0]).toMatchObject({
       base: { path: '/themes' },
       pattern: '*/theme.css',
+    })
+    expect(createFileSystemWatcher.mock.calls[3]?.[0]).toMatchObject({
+      base: { path: 'C:/' },
+      pattern: '*.css',
     })
   })
 })

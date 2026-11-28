@@ -44,6 +44,7 @@ export function getAdjustColorAlphaPayload(
   if (
     !isRecord(value) ||
     !isNumber(value.delta) ||
+    !Number.isFinite(value.delta) ||
     !isString(value.originalColor) ||
     !isString(value.originalText) ||
     !isString(value.uri)

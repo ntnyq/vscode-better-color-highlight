@@ -22,16 +22,16 @@ export function getOffsetRange(value: unknown): OffsetRange | undefined {
 }
 
 /**
- * Check whether an offset range is ordered and finite.
+ * Check whether an offset range contains at least one UTF-16 code unit.
  *
  * @param range - Offset range to validate.
  * @returns Whether the range can be used to build a VS Code range.
  */
 export function isValidOffsetRange(range: OffsetRange): boolean {
   return (
-    Number.isFinite(range.start) &&
-    Number.isFinite(range.end) &&
+    Number.isSafeInteger(range.start) &&
+    Number.isSafeInteger(range.end) &&
     range.start >= 0 &&
-    range.end >= range.start
+    range.end > range.start
   )
 }

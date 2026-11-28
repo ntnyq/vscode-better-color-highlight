@@ -75,6 +75,7 @@ vi.mock(
   import('vscode'),
   () =>
     ({
+      EndOfLine: { LF: 1, CRLF: 2 },
       Range: TestRange,
       Uri: TestUri,
       workspace: workspaceMock,
@@ -419,4 +420,51 @@ describe('provideColorDefinition', () => {
       ),
     ).resolves.toBeUndefined()
   })
+
+  it.each(['\n', '\r\n'])(
+    'maps external ranges after the editor normalizes line endings to %j',
+    async eol => {
+      const { EndOfLine } = await import('vscode')
+      const { provideColorDefinition } =
+        await import('../../../src/features/color-navigation/definition-provider')
+      const targetFilePath = 'file:///workspace/colors.css'
+      const targetText = '/* colors */\r\n:root {\n  --accent: #f00;\r\n}'
+      const openedText = targetText.replaceAll(/\r\n|\n/gu, eol)
+      resolveColorDefinition.mockResolvedValueOnce({
+        originRange: { start: 2, end: 5 },
+        targetFilePath,
+        targetRange: {
+          start: targetText.indexOf('--accent'),
+          end: targetText.indexOf(';'),
+        },
+        targetSelectionRange: {
+          start: targetText.indexOf('--accent'),
+          end: targetText.indexOf(': #'),
+        },
+        targetText,
+      })
+      openTextDocument.mockResolvedValueOnce({
+        ...createDocument(targetFilePath, openedText),
+        eol: eol === '\r\n' ? EndOfLine.CRLF : EndOfLine.LF,
+      })
+      await expect(
+        provideColorDefinition(
+          createDocument(),
+          { offset: 3 } as never,
+          activeToken,
+        ),
+      ).resolves.toMatchObject([
+        {
+          targetRange: {
+            start: { offset: openedText.indexOf('--accent') },
+            end: { offset: openedText.indexOf(';') },
+          },
+          targetSelectionRange: {
+            start: { offset: openedText.indexOf('--accent') },
+            end: { offset: openedText.indexOf(': #') },
+          },
+        },
+      ])
+    },
+  )
 })

@@ -42,6 +42,7 @@ const onDeactivate = vi.fn<(handler: () => void) => void>()
 const getColorHover = vi
   .fn<typeof HoverModule.getColorHover>()
   .mockResolvedValue(null)
+const createRef = <T>(value: T) => ({ value }) as ReactiveVscode.Ref<T>
 
 vi.mock(
   import('reactive-vscode'),
@@ -49,7 +50,7 @@ vi.mock(
     ({
       defineConfig: () => configSnapshot,
       onDeactivate,
-      ref: (value: number) => ({ value }),
+      ref: createRef,
     }) as unknown as Partial<typeof ReactiveVscode>,
 )
 
@@ -103,6 +104,55 @@ describe('hover match cache signature', () => {
 })
 
 describe('hover document lifetime', () => {
+  it('discards hover results after edits or dependency revisions', async () => {
+    const { useColorHover } =
+      await import('../../../src/features/hover/use-color-hover')
+    const revision = createRef(0)
+    useColorHover(revision)
+    const provider = registerHoverProvider.mock.calls[0][1]
+    const document = {
+      getText: () => '#ff0000',
+      languageId: 'plaintext',
+      offsetAt: () => 0,
+      uri: { scheme: 'file', toString: () => 'file:///tmp/colors.txt' },
+      version: 1,
+    }
+    const position = { line: 0, character: 0 } as Vscode.Position
+    const token = { isCancellationRequested: false } as Vscode.CancellationToken
+    const color = {
+      originalColor: 'rgb(255, 0, 0)',
+      originalText: '#ff0000',
+      presentations: {
+        hex: '#ff0000',
+        rgb: 'rgb(255, 0, 0)',
+        hsl: '',
+        oklch: '',
+        alpha: '100%',
+      },
+      range: { start: 0, end: 7 },
+      uri: document.uri.toString(),
+    }
+    for (const invalidate of [
+      () => {
+        document.version++
+      },
+      () => {
+        revision.value++
+      },
+    ]) {
+      getColorHover.mockResolvedValueOnce(color)
+      const pending = provider.provideHover(
+        document as unknown as Vscode.TextDocument,
+        position,
+        token,
+      )
+      invalidate()
+      await expect(pending).resolves.toBeUndefined()
+    }
+    onDeactivate.mock.lastCall?.[0]()
+    vi.clearAllMocks()
+  })
+
   it('invalidates reused URI/version entries and isolates late results after close', async () => {
     const { useColorHover } =
       await import('../../../src/features/hover/use-color-hover')
@@ -114,7 +164,7 @@ describe('hover document lifetime', () => {
       getText: () => '#ff0000',
       languageId: 'plaintext',
       offsetAt: () => 0,
-      uri: { toString: () => 'untitled:Untitled-1' },
+      uri: { scheme: 'untitled', toString: () => 'untitled:Untitled-1' },
       version: 2,
     } as unknown as Vscode.TextDocument
     const position = { line: 0, character: 0 } as Vscode.Position

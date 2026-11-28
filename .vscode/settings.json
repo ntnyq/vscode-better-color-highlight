@@ -10,6 +10,7 @@
     "source.sortImports": "never"
   },
   "js/ts.experimental.useTsgo": true,
+  "js/ts.tsdk.path": "node_modules/typescript",
   "cSpell.useGitignore": true,
   "cSpell.allowCompoundWords": true,
   "cSpell.words": [

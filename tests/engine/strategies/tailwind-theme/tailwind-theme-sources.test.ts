@@ -270,6 +270,7 @@ describe('loadTailwindThemeSources', () => {
           start: referencedText.indexOf('--color-brand'),
           end: referencedText.indexOf('--color-brand') + '--color-brand'.length,
         },
+        targetText: referencedText,
       })
       expect(readFile.mock.calls.flat()).not.toContain('/repo/decoy.css')
     },

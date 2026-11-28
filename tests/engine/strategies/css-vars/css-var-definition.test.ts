@@ -225,6 +225,7 @@ describe(resolveCssVarDefinition, () => {
     const source = ':root { --brand: #0ea5e9; }'
     const externalDeclarations = collectCssVarDeclarations(source, {
       filePath: '/workspace/tokens.css',
+      includeSourceText: true,
       trustedSelectors: [':root'],
     })
 
@@ -241,6 +242,7 @@ describe(resolveCssVarDefinition, () => {
         end: rangeOf(source, '#0ea5e9').end,
       },
       targetSelectionRange: rangeOf(source, '--brand'),
+      targetText: source,
     })
   })
 })

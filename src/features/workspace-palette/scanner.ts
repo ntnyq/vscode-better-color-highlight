@@ -7,11 +7,14 @@ import {
 } from '../../engine/detection/registry'
 import { runColorDetectors } from '../../engine/detection/run-detectors'
 import type { NestedScopedConfigs } from '../../meta'
-import { getColorPresentations } from '../../shared/color/presentation'
+import { parseResolvedColor } from '../../shared/color/presentation'
 import { readObjectConfigValue } from '../../shared/config-value'
 import { logger } from '../../shared/logger'
 import { createWorkspaceReadBudget } from '../../shared/workspace/read-budget'
-import { groupWorkspaceColorOccurrences } from './model'
+import {
+  groupWorkspaceColorOccurrences,
+  MAX_PALETTE_COLOR_COUNT,
+} from './model'
 import type { WorkspaceColorOccurrence, WorkspacePaletteResult } from './types'
 
 const MAX_CANDIDATE_COUNT = 256
@@ -21,7 +24,6 @@ const BINARY_PROBE_LENGTH = 8 * 1024
 const MAX_DEPENDENCY_READ_COUNT = 512
 const MAX_OCCURRENCES_PER_FILE = 2000
 const MAX_RETAINED_OCCURRENCE_COUNT = 20_000
-const MAX_COLOR_GROUP_COUNT = 1024
 
 export interface WorkspacePaletteScanConfig {
   readonly ansiPalette: NestedScopedConfigs['ansiPalette']
@@ -226,6 +228,9 @@ export async function scanWorkspacePalette({
     reportProgress()
   }
 
+  if (cancellationToken.isCancellationRequested) {
+    return null
+  }
   return groupWorkspaceColorOccurrences(retention.occurrences, {
     occurrenceTruncated: retention.occurrenceTruncated,
     scannedFileCount,
@@ -250,21 +255,21 @@ function retainFileOccurrences(
       continue
     }
     const key = `${match.start}:${match.end}:${match.color}`
-    if (seen.has(key) || !getColorPresentations(match.color)) {
+    if (seen.has(key) || !parseResolvedColor(match.color)) {
       continue
     }
-    seen.add(key)
     if (retainedCount >= MAX_OCCURRENCES_PER_FILE) {
       state.occurrenceTruncated = true
-      continue
+      break
     }
     if (
       !state.retainedColors.has(match.color) &&
-      state.retainedColors.size >= MAX_COLOR_GROUP_COUNT
+      state.retainedColors.size >= MAX_PALETTE_COLOR_COUNT
     ) {
       state.occurrenceTruncated = true
       continue
     }
+    seen.add(key)
     if (state.occurrences.length >= MAX_RETAINED_OCCURRENCE_COUNT) {
       state.occurrenceTruncated = true
       break
@@ -319,6 +324,7 @@ async function findWorkspaceUris(
       include,
       exclude,
       FIND_FILES_RESULT_LIMIT,
+      cancellationToken,
     )
     return cancellationToken.isCancellationRequested ? null : uris
   } catch (error) {

@@ -1,4 +1,4 @@
-import { Range, Uri, workspace } from 'vscode'
+import { EndOfLine, Range, Uri, workspace } from 'vscode'
 import type {
   CancellationToken,
   LocationLink,
@@ -11,6 +11,8 @@ import { shouldProcessLanguage } from '../../engine/detection/registry'
 import { config } from '../../extension/config'
 import { logger } from '../../shared/logger'
 import { resolveColorDefinition } from './resolve-color-definition'
+
+const LINE_ENDING_REGEX = /\r\n?|\n/gu
 
 /**
  * Provide a precise VS Code definition link for a color reference.
@@ -59,10 +61,16 @@ export async function provideColorDefinition(
       cancellationToken.isCancellationRequested ||
       document.isClosed ||
       document.version !== version ||
-      targetDocument.isClosed ||
-      (target.targetText !== undefined &&
-        targetDocument.getText() !== target.targetText)
+      targetDocument.isClosed
     ) {
+      return
+    }
+
+    const toTargetRange = getTargetRangeConverter(
+      targetDocument,
+      target.targetText,
+    )
+    if (!toTargetRange) {
       return
     }
 
@@ -70,16 +78,39 @@ export async function provideColorDefinition(
       {
         originSelectionRange: toRange(document, target.originRange),
         targetUri,
-        targetRange: toRange(targetDocument, target.targetRange),
-        targetSelectionRange: toRange(
-          targetDocument,
-          target.targetSelectionRange,
-        ),
+        targetRange: toTargetRange(target.targetRange),
+        targetSelectionRange: toTargetRange(target.targetSelectionRange),
       },
     ]
   } catch (error) {
     logger.error(`Color definition provider failed: ${error}`)
   }
+}
+
+/**
+ * Check the source snapshot and account for line endings normalized by VS Code.
+ */
+function getTargetRangeConverter(
+  document: TextDocument,
+  sourceText: string | undefined,
+): ((range: ColorSourceRange) => Range) | undefined {
+  const currentText = sourceText === undefined ? undefined : document.getText()
+  if (sourceText === undefined || currentText === sourceText) {
+    return range => toRange(document, range)
+  }
+
+  const eol = document.eol === EndOfLine.CRLF ? '\r\n' : '\n'
+  if (sourceText.replaceAll(LINE_ENDING_REGEX, eol) !== currentText) {
+    return
+  }
+
+  const toDocumentOffset = (offset: number) =>
+    sourceText.slice(0, offset).replaceAll(LINE_ENDING_REGEX, eol).length
+  return range =>
+    toRange(document, {
+      start: toDocumentOffset(range.start),
+      end: toDocumentOffset(range.end),
+    })
 }
 
 /**

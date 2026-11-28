@@ -287,6 +287,7 @@ describe('resolveScssVarDefinition', () => {
       targetFilePath: '/workspace/_tokens.scss',
       targetRange: { start: 0, end: 15 },
       targetSelectionRange: { start: 0, end: 6 },
+      targetText: dependency,
     })
   })
 

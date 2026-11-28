@@ -7,11 +7,45 @@ import type {
 } from './types'
 
 const documentSessions = new WeakMap<TextDocument, number>()
+const WINDOWS_DRIVE_PATH_REGEX = /^[a-z]:[/\\]/iu
+const GLOB_CHARACTER_REGEX = /[*?[\]{}]/u
+const URI_PATH_REGEX =
+  /^(?<prefix>[a-z][\d+.a-z-]*:(?:\/\/[^/?#]*)?)(?<path>[^?#]*)/iu
 let nextDocumentSession = 0
 
 export interface WorkspaceFindFilesPattern {
   readonly basePath: string
   readonly pattern: string
+}
+
+/** Whether a configured path contains glob metacharacters. */
+export function isWorkspaceGlob(path: string): boolean {
+  return GLOB_CHARACTER_REGEX.test(path)
+}
+
+/** Split a workspace glob into a directory and a relative pattern. */
+export function resolveWorkspaceGlob(
+  value: string,
+  baseFilePath?: string,
+): WorkspaceFindFilesPattern {
+  const path = value.replaceAll('\\', '/')
+  if (!isAbsoluteWorkspacePath(path) && baseFilePath !== undefined) {
+    return { basePath: dirnameWorkspacePath(baseFilePath), pattern: path }
+  }
+  const globIndex = path.search(GLOB_CHARACTER_REGEX)
+  const slash = path.lastIndexOf(
+    '/',
+    globIndex === -1 ? path.length : globIndex,
+  )
+  const parts = parseWorkspacePath(path.slice(0, slash + 1))
+  const root = getWorkspacePathRoot(parts)
+  return {
+    basePath: formatWorkspacePath(
+      parts,
+      normalizeWorkspacePath(parts.path, root),
+    ),
+    pattern: path.slice(slash + 1),
+  }
 }
 
 /**
@@ -21,7 +55,7 @@ export interface WorkspaceFindFilesPattern {
  * @returns Whether the value starts with a URI scheme
  */
 function isUriString(value: string): boolean {
-  return !/^[a-z]:[/\\]/iu.test(value) && /^[a-z][\d+.a-z-]*:/iu.test(value)
+  return !WINDOWS_DRIVE_PATH_REGEX.test(value) && URI_PATH_REGEX.test(value)
 }
 
 /**
@@ -53,20 +87,30 @@ function encodeUriPath(path: string): string {
  * @returns Parsed workspace path parts
  */
 function parseWorkspacePath(value: string): WorkspacePathParts {
-  if (!isUriString(value)) {
+  const uri = WINDOWS_DRIVE_PATH_REGEX.test(value)
+    ? undefined
+    : URI_PATH_REGEX.exec(value)?.groups
+  if (!uri) {
+    const path = value.replaceAll('\\', '/')
     return {
       prefix: '',
-      path: normalizeWorkspacePath(value),
+      path: normalizeWorkspacePath(path, getLocalPathRoot(path)),
       isUri: false,
     }
   }
 
-  const url = new URL(value)
-
   return {
-    prefix: value.slice(0, value.indexOf(url.pathname)),
-    path: decodeURIComponent(url.pathname),
+    prefix: uri.prefix,
+    path: decodeUriPath(uri.path) || '/',
     isUri: true,
+  }
+}
+
+function decodeUriPath(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
   }
 }
 
@@ -87,12 +131,14 @@ function formatWorkspacePath(parts: WorkspacePathParts, path: string): string {
  * @param path - Path to normalize
  * @returns Normalized path
  */
-function normalizeWorkspacePath(path: string): string {
-  const normalizedPath = path.replaceAll('\\', '/')
-  const isAbsolute = normalizedPath.startsWith('/')
+function normalizeWorkspacePath(path: string, root = '/'): string {
+  if (root !== '/' && path === root.slice(0, -1)) {
+    return root
+  }
+  const prefix = path.startsWith(root) ? root : ''
   const segments: string[] = []
 
-  for (const segment of normalizedPath.split('/')) {
+  for (const segment of path.slice(prefix.length).split('/')) {
     if (!segment || segment === '.') {
       continue
     }
@@ -104,7 +150,26 @@ function normalizeWorkspacePath(path: string): string {
     segments.push(segment)
   }
 
-  return `${isAbsolute ? '/' : ''}${segments.join('/')}`
+  return `${prefix}${segments.join('/')}`
+}
+
+function getLocalPathRoot(path: string): string {
+  const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$))/iu.exec(path)?.[0] ?? '/'
+  return root.endsWith('/') ? root : `${root}/`
+}
+
+function getWorkspacePathRoot(parts: WorkspacePathParts): string {
+  if (!parts.isUri) {
+    return getLocalPathRoot(parts.path)
+  }
+  if (/^file:(?:\/\/)?$/iu.test(parts.prefix)) {
+    return /^\/[a-z]:\//iu.exec(parts.path)?.[0] ?? '/'
+  }
+  if (/^file:\/\//iu.test(parts.prefix)) {
+    const share = /^\/[^/]+/u.exec(parts.path)?.[0]
+    return share ? `${share}/` : '/'
+  }
+  return '/'
 }
 
 /**
@@ -130,10 +195,7 @@ export function getWorkspacePathIdentity(value: string): string {
       return value
     }
   }
-  if (
-    isAbsoluteWorkspacePath(value) &&
-    (/^[a-z]:[/\\]/iu.test(value) || !/^[a-z][\d+.a-z-]*:/iu.test(value))
-  ) {
+  if (isAbsoluteWorkspacePath(value) && !isUriString(value)) {
     return normalizeLocalWorkspacePath(value)
   }
   return value
@@ -144,23 +206,10 @@ export function getWorkspacePathIdentity(value: string): string {
  */
 function normalizeLocalWorkspacePath(value: string): string {
   const normalized = value.replaceAll('\\', '/')
-  const prefix = normalized.startsWith('/') ? '/' : ''
-  const segments: string[] = []
-
-  for (const segment of normalized.split('/')) {
-    if (!segment || segment === '.') {
-      continue
-    }
-    if (segment === '..') {
-      segments.pop()
-    } else {
-      segments.push(segment)
-    }
-  }
-  if (/^[a-z]:$/iu.test(segments[0] ?? '')) {
-    segments[0] = segments[0].toLowerCase()
-  }
-  return `${prefix}${segments.join('/')}`
+  const root = getLocalPathRoot(normalized)
+  return normalizeWorkspacePath(normalized, root).replace(/^[a-z]:/iu, drive =>
+    drive.toLowerCase(),
+  )
 }
 
 /**
@@ -197,8 +246,10 @@ export function basenameWorkspacePath(value: string): string {
 export function dirnameWorkspacePath(value: string): string {
   const parts = parseWorkspacePath(value)
   const normalized = parts.path.replace(/\/+$/u, '')
+  const root = getWorkspacePathRoot(parts)
   const slashIndex = normalized.lastIndexOf('/')
-  const parentPath = slashIndex <= 0 ? '/' : normalized.slice(0, slashIndex)
+  const parentPath =
+    slashIndex < root.length ? root : normalized.slice(0, slashIndex)
 
   return formatWorkspacePath(parts, parentPath)
 }
@@ -224,7 +275,9 @@ export function extnameWorkspacePath(value: string): string {
  */
 export function isAbsoluteWorkspacePath(value: string): boolean {
   return (
-    isUriString(value) || /^[/\\]/u.test(value) || /^[a-z]:[/\\]/iu.test(value)
+    isUriString(value) ||
+    /^[/\\]/u.test(value) ||
+    WINDOWS_DRIVE_PATH_REGEX.test(value)
   )
 }
 
@@ -237,7 +290,13 @@ export function isAbsoluteWorkspacePath(value: string): boolean {
  */
 export function joinWorkspacePath(base: string, ...segments: string[]): string {
   const parts = parseWorkspacePath(base)
-  const path = normalizeWorkspacePath([parts.path, ...segments].join('/'))
+  const path = normalizeWorkspacePath(
+    [
+      parts.path,
+      ...segments.map(segment => segment.replaceAll('\\', '/')),
+    ].join('/'),
+    getWorkspacePathRoot(parts),
+  )
 
   return formatWorkspacePath(parts, path)
 }

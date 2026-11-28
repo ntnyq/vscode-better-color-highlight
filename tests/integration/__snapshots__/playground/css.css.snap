@@ -1613,6 +1613,40 @@
     },
     {
       "index": 94,
+      "line": 298,
+      "column": 4,
+      "text": "255 0 0",
+      "range": [
+        6269,
+        6276
+      ],
+      "color": "rgb(255, 0, 0)",
+      "render": {
+        "backgroundColor": "rgb(255, 0, 0)",
+        "color": "#000000",
+        "border": null,
+        "overviewRulerColor": "rgb(255, 0, 0)"
+      }
+    },
+    {
+      "index": 95,
+      "line": 299,
+      "column": 4,
+      "text": "210 60% 50%",
+      "range": [
+        6280,
+        6291
+      ],
+      "color": "rgb(51, 127, 204)",
+      "render": {
+        "backgroundColor": "rgb(51, 127, 204)",
+        "color": "#000000",
+        "border": null,
+        "overviewRulerColor": "rgb(51, 127, 204)"
+      }
+    },
+    {
+      "index": 96,
       "line": 304,
       "column": 10,
       "text": "rebeccapurple",
@@ -1629,7 +1663,7 @@
       }
     },
     {
-      "index": 95,
+      "index": 97,
       "line": 305,
       "column": 15,
       "text": "cornflowerblue",
@@ -1646,7 +1680,7 @@
       }
     },
     {
-      "index": 96,
+      "index": 98,
       "line": 306,
       "column": 17,
       "text": "darkorange",
@@ -1663,7 +1697,7 @@
       }
     },
     {
-      "index": 97,
+      "index": 99,
       "line": 311,
       "column": 10,
       "text": "coral",
@@ -1680,7 +1714,7 @@
       }
     },
     {
-      "index": 98,
+      "index": 100,
       "line": 312,
       "column": 15,
       "text": "teal",
@@ -1697,7 +1731,7 @@
       }
     },
     {
-      "index": 99,
+      "index": 101,
       "line": 313,
       "column": 17,
       "text": "crimson",
@@ -1714,7 +1748,7 @@
       }
     },
     {
-      "index": 100,
+      "index": 102,
       "line": 318,
       "column": 10,
       "text": "gray",
@@ -1731,7 +1765,7 @@
       }
     },
     {
-      "index": 101,
+      "index": 103,
       "line": 319,
       "column": 15,
       "text": "grey",
@@ -1748,7 +1782,7 @@
       }
     },
     {
-      "index": 102,
+      "index": 104,
       "line": 320,
       "column": 17,
       "text": "darkgray",
@@ -1765,7 +1799,7 @@
       }
     },
     {
-      "index": 103,
+      "index": 105,
       "line": 329,
       "column": 20,
       "text": "#ff0000",
@@ -1782,7 +1816,7 @@
       }
     },
     {
-      "index": 104,
+      "index": 106,
       "line": 330,
       "column": 22,
       "text": "rgb(0, 128, 255)",
@@ -1799,7 +1833,7 @@
       }
     },
     {
-      "index": 105,
+      "index": 107,
       "line": 331,
       "column": 19,
       "text": "hsl(120, 100%, 50%)",
@@ -1816,7 +1850,7 @@
       }
     },
     {
-      "index": 106,
+      "index": 108,
       "line": 332,
       "column": 18,
       "text": "#80808080",
@@ -1833,7 +1867,7 @@
       }
     },
     {
-      "index": 107,
+      "index": 109,
       "line": 333,
       "column": 20,
       "text": "orange",
@@ -1850,7 +1884,7 @@
       }
     },
     {
-      "index": 108,
+      "index": 110,
       "line": 338,
       "column": 10,
       "text": "var(--color-primary)",
@@ -1867,7 +1901,7 @@
       }
     },
     {
-      "index": 109,
+      "index": 111,
       "line": 339,
       "column": 15,
       "text": "var(--color-secondary)",
@@ -1884,7 +1918,7 @@
       }
     },
     {
-      "index": 110,
+      "index": 112,
       "line": 340,
       "column": 17,
       "text": "var(--color-accent)",
@@ -1901,7 +1935,7 @@
       }
     },
     {
-      "index": 111,
+      "index": 113,
       "line": 341,
       "column": 18,
       "text": "var(--color-muted)",
@@ -1918,7 +1952,7 @@
       }
     },
     {
-      "index": 112,
+      "index": 114,
       "line": 346,
       "column": 3,
       "text": "--brand-rgb: 255 0 0;",
@@ -1935,7 +1969,7 @@
       }
     },
     {
-      "index": 113,
+      "index": 115,
       "line": 347,
       "column": 3,
       "text": "--brand-hsl: 0 100% 50%;",
@@ -1952,7 +1986,7 @@
       }
     },
     {
-      "index": 114,
+      "index": 116,
       "line": 348,
       "column": 3,
       "text": "--brand-lch: 70 40 120 / 0.8;",
@@ -1969,7 +2003,7 @@
       }
     },
     {
-      "index": 115,
+      "index": 117,
       "line": 349,
       "column": 3,
       "text": "--brand-oklch: 0.7 0.2 200 / 0.8;",
@@ -1986,7 +2020,7 @@
       }
     },
     {
-      "index": 116,
+      "index": 118,
       "line": 350,
       "column": 3,
       "text": "--brand-lab: 70 20 -30;",
@@ -2003,7 +2037,7 @@
       }
     },
     {
-      "index": 117,
+      "index": 119,
       "line": 351,
       "column": 3,
       "text": "--brand-oklab: 0.7 0.1 -0.05;",
@@ -2020,7 +2054,7 @@
       }
     },
     {
-      "index": 118,
+      "index": 120,
       "line": 352,
       "column": 10,
       "text": "var(--brand-rgb)",
@@ -2037,7 +2071,7 @@
       }
     },
     {
-      "index": 119,
+      "index": 121,
       "line": 353,
       "column": 15,
       "text": "var(--brand-hsl)",
@@ -2054,7 +2088,7 @@
       }
     },
     {
-      "index": 120,
+      "index": 122,
       "line": 354,
       "column": 17,
       "text": "var(--brand-lch)",
@@ -2071,7 +2105,7 @@
       }
     },
     {
-      "index": 121,
+      "index": 123,
       "line": 355,
       "column": 18,
       "text": "var(--brand-oklch)",
@@ -2088,7 +2122,7 @@
       }
     },
     {
-      "index": 122,
+      "index": 124,
       "line": 356,
       "column": 26,
       "text": "var(--brand-lab)",
@@ -2105,7 +2139,7 @@
       }
     },
     {
-      "index": 123,
+      "index": 125,
       "line": 357,
       "column": 16,
       "text": "var(--brand-oklab)",
@@ -2122,7 +2156,7 @@
       }
     },
     {
-      "index": 124,
+      "index": 126,
       "line": 366,
       "column": 31,
       "text": "rgb(255, 0, 0)",
@@ -2139,7 +2173,7 @@
       }
     },
     {
-      "index": 125,
+      "index": 127,
       "line": 366,
       "column": 47,
       "text": "hsl(210, 50%, 50%)",
@@ -2156,7 +2190,7 @@
       }
     },
     {
-      "index": 126,
+      "index": 128,
       "line": 366,
       "column": 67,
       "text": "#00ff00",
@@ -2173,7 +2207,7 @@
       }
     },
     {
-      "index": 127,
+      "index": 129,
       "line": 367,
       "column": 21,
       "text": "rgba(0, 0, 255, 0.5)",
@@ -2190,7 +2224,7 @@
       }
     },
     {
-      "index": 128,
+      "index": 130,
       "line": 368,
       "column": 23,
       "text": "hwb(0 0% 0%)",
@@ -2207,7 +2241,7 @@
       }
     },
     {
-      "index": 129,
+      "index": 131,
       "line": 372,
       "column": 18,
       "text": "#ff0000",
@@ -2224,7 +2258,7 @@
       }
     },
     {
-      "index": 130,
+      "index": 132,
       "line": 373,
       "column": 14,
       "text": "rgb(128, 0, 128)",
@@ -2241,7 +2275,7 @@
       }
     },
     {
-      "index": 131,
+      "index": 133,
       "line": 377,
       "column": 20,
       "text": "#ff0000",
@@ -2258,7 +2292,7 @@
       }
     },
     {
-      "index": 132,
+      "index": 134,
       "line": 386,
       "column": 16,
       "text": "red",
@@ -2275,7 +2309,7 @@
       }
     },
     {
-      "index": 133,
+      "index": 135,
       "line": 387,
       "column": 17,
       "text": "var(--named-red)",
@@ -2292,7 +2326,7 @@
       }
     },
     {
-      "index": 134,
+      "index": 136,
       "line": 388,
       "column": 18,
       "text": "rgb(12, 120, 220)",
@@ -2309,7 +2343,7 @@
       }
     },
     {
-      "index": 135,
+      "index": 137,
       "line": 392,
       "column": 10,
       "text": "var(--named-red)",
@@ -2326,7 +2360,7 @@
       }
     },
     {
-      "index": 136,
+      "index": 138,
       "line": 393,
       "column": 15,
       "text": "var(--root-brand)",
@@ -2343,7 +2377,7 @@
       }
     },
     {
-      "index": 137,
+      "index": 139,
       "line": 394,
       "column": 17,
       "text": "var(--root-accent)",
@@ -2360,7 +2394,7 @@
       }
     },
     {
-      "index": 138,
+      "index": 140,
       "line": 399,
       "column": 18,
       "text": "#7c3aed",
@@ -2377,7 +2411,7 @@
       }
     },
     {
-      "index": 139,
+      "index": 141,
       "line": 400,
       "column": 14,
       "text": "hsl(160, 70%, 45%)",
@@ -2394,7 +2428,7 @@
       }
     },
     {
-      "index": 140,
+      "index": 142,
       "line": 401,
       "column": 17,
       "text": "var(--card-border)",
@@ -2411,7 +2445,7 @@
       }
     },
     {
-      "index": 141,
+      "index": 143,
       "line": 402,
       "column": 15,
       "text": "var(--card-bg)",
@@ -2428,7 +2462,7 @@
       }
     },
     {
-      "index": 142,
+      "index": 144,
       "line": 407,
       "column": 17,
       "text": "#ff0000",
@@ -2445,7 +2479,7 @@
       }
     },
     {
-      "index": 143,
+      "index": 145,
       "line": 408,
       "column": 19,
       "text": "var(--inline-red)",
@@ -2462,7 +2496,7 @@
       }
     },
     {
-      "index": 144,
+      "index": 146,
       "line": 409,
       "column": 10,
       "text": "var(--inline-red)",
@@ -2479,7 +2513,7 @@
       }
     },
     {
-      "index": 145,
+      "index": 147,
       "line": 410,
       "column": 18,
       "text": "var(--inline-red-2)",
@@ -2496,7 +2530,7 @@
       }
     },
     {
-      "index": 146,
+      "index": 148,
       "line": 415,
       "column": 10,
       "text": "var(--missing-brand, #1d4ed8)",
@@ -2513,7 +2547,7 @@
       }
     },
     {
-      "index": 147,
+      "index": 149,
       "line": 416,
       "column": 15,
       "text": "var(--missing-named, red)",
@@ -2530,7 +2564,7 @@
       }
     },
     {
-      "index": 148,
+      "index": 150,
       "line": 421,
       "column": 44,
       "text": "#ffffff",
@@ -2547,7 +2581,7 @@
       }
     },
     {
-      "index": 149,
+      "index": 151,
       "line": 422,
       "column": 25,
       "text": "color-mix(in srgb, var(--named-red), white)",
@@ -2564,7 +2598,7 @@
       }
     },
     {
-      "index": 150,
+      "index": 152,
       "line": 428,
       "column": 10,
       "text": "var(--cycle-a, green)",
@@ -2581,7 +2615,7 @@
       }
     },
     {
-      "index": 151,
+      "index": 153,
       "line": 433,
       "column": 10,
       "text": "#ff0000",
@@ -2598,7 +2632,7 @@
       }
     },
     {
-      "index": 152,
+      "index": 154,
       "line": 434,
       "column": 11,
       "text": "var(--red)",
@@ -2615,7 +2649,7 @@
       }
     },
     {
-      "index": 153,
+      "index": 155,
       "line": 435,
       "column": 15,
       "text": "var(--red2)",
@@ -2632,7 +2666,7 @@
       }
     },
     {
-      "index": 154,
+      "index": 156,
       "line": 436,
       "column": 10,
       "text": "var(--red2)",
@@ -2649,7 +2683,7 @@
       }
     },
     {
-      "index": 155,
+      "index": 157,
       "line": 437,
       "column": 17,
       "text": "var(--red-long)",
@@ -2666,7 +2700,7 @@
       }
     },
     {
-      "index": 156,
+      "index": 158,
       "line": 446,
       "column": 21,
       "text": "#ef4444",
@@ -2683,7 +2717,7 @@
       }
     },
     {
-      "index": 157,
+      "index": 159,
       "line": 448,
       "column": 21,
       "text": "#3b82f6",
@@ -2700,7 +2734,7 @@
       }
     },
     {
-      "index": 158,
+      "index": 160,
       "line": 449,
       "column": 10,
       "text": "var(--priority-brand)",
@@ -2717,7 +2751,7 @@
       }
     },
     {
-      "index": 159,
+      "index": 161,
       "line": 454,
       "column": 10,
       "text": "#111827",
@@ -2734,7 +2768,7 @@
       }
     },
     {
-      "index": 160,
+      "index": 162,
       "line": 456,
       "column": 10,
       "text": "#6b7280",
@@ -2751,7 +2785,7 @@
       }
     },
     {
-      "index": 161,
+      "index": 163,
       "line": 457,
       "column": 21,
       "text": "#f9fafb",
@@ -2768,7 +2802,7 @@
       }
     },
     {
-      "index": 162,
+      "index": 164,
       "line": 459,
       "column": 21,
       "text": "#374151",

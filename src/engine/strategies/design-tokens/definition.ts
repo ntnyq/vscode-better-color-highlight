@@ -85,5 +85,8 @@ function toDefinitionTarget(
     targetFilePath: resolved.source.filePath,
     targetRange: resolved.token.definitionRange,
     targetSelectionRange: resolved.token.definitionRange,
+    ...(resolved.source.sourceText === undefined
+      ? {}
+      : { targetText: resolved.source.sourceText }),
   }
 }

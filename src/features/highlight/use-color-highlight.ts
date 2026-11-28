@@ -295,41 +295,39 @@ export function useColorHighlight(
 
   // Track per-editor state
   const editorStates = new Map<
-    string,
+    TextEditor,
     {
       cache: DecorationTypeCache
-      uri: string
       dispose: () => void
     }
   >()
 
   // Watch for visible editor changes
-  watch(
+  const stopEditorWatch = watch(
     visibleEditors,
     editors => {
       const trackedEditors = editors.filter(shouldTrackEditor)
-      const currentKeys = new Set(trackedEditors.map(getEditorKey))
+      const currentEditors = new Set(trackedEditors)
+      const currentUris = new Set(
+        trackedEditors.map(editor => editor.document.uri.toString()),
+      )
 
       // Remove stale editors
-      for (const [key, state] of editorStates) {
-        if (!currentKeys.has(key)) {
+      for (const [editor, state] of editorStates) {
+        if (!currentEditors.has(editor)) {
           state.cache.dispose()
           state.dispose()
-          editorStates.delete(key)
-          if (
-            !trackedEditors.some(
-              editor => editor.document.uri.toString() === state.uri,
-            )
-          ) {
-            clearHighlightState(state.uri)
+          editorStates.delete(editor)
+          const uri = editor.document.uri.toString()
+          if (!currentUris.has(uri)) {
+            clearHighlightState(uri)
           }
         }
       }
 
       // Set up new editors
       for (const editor of trackedEditors) {
-        const key = getEditorKey(editor)
-        if (editorStates.has(key)) {
+        if (editorStates.has(editor)) {
           continue
         }
 
@@ -341,9 +339,8 @@ export function useColorHighlight(
           setupEditorTracking(editor, cache, disposables, dependencyRevision)
         })
 
-        editorStates.set(key, {
+        editorStates.set(editor, {
           cache,
-          uri: editor.document.uri.toString(),
           dispose: () => {
             for (const fn of disposables) {
               fn()
@@ -357,9 +354,11 @@ export function useColorHighlight(
   )
 
   onDeactivate(() => {
-    for (const state of editorStates.values()) {
+    stopEditorWatch()
+    for (const [editor, state] of editorStates) {
       state.cache.dispose()
       state.dispose()
+      clearHighlightState(editor.document.uri.toString())
     }
     editorStates.clear()
   })
@@ -547,13 +546,6 @@ function setupEditorTracking(
           }
         }
 
-        setHighlightState({
-          colorCount: colors.length,
-          colors,
-          languageId: doc.languageId,
-          matchCount,
-          uri: doc.uri.toString(),
-        })
         applyDecorations(
           editor,
           cache,
@@ -562,6 +554,13 @@ function setupEditorTracking(
           config.markRuler,
           config.debug,
         )
+        setHighlightState({
+          colorCount: colors.length,
+          colors,
+          languageId: doc.languageId,
+          matchCount,
+          uri: doc.uri.toString(),
+        })
       } catch (error) {
         // Allow retry for the same text/config if a run fails unexpectedly.
         lastRunSignature = handleHighlightRunError(
@@ -656,14 +655,4 @@ function clearDecorations(editor: TextEditor, cache: DecorationTypeCache) {
 
   // Then dispose and clear the cache.
   cache.clear()
-}
-
-/**
- * Get a unique key for a text editor based on its document URI and view column.
- *
- * @param editor - The VS Code text editor
- * @returns A unique string key for the editor
- */
-function getEditorKey(editor: TextEditor): string {
-  return `${editor.document.uri.toString()}:${editor.viewColumn ?? 0}`
 }

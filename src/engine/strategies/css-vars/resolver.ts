@@ -271,6 +271,9 @@ export async function resolveCssVarDefinition(
       end: candidate.declaration.valueRange.end,
     },
     targetSelectionRange: candidate.declaration.nameRange,
+    ...(candidate.declaration.sourceText === undefined
+      ? {}
+      : { targetText: candidate.declaration.sourceText }),
   }
 }
 

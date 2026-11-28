@@ -36,6 +36,11 @@ const REPLACE_COMMANDS = {
 } as const
 
 const ADJUST_ALPHA_COMMAND = 'color-highlight.adjustColorAlpha'
+export const COLOR_HOVER_COMMANDS = [
+  ...Object.values(COPY_COMMANDS),
+  ...Object.values(REPLACE_COMMANDS),
+  ADJUST_ALPHA_COMMAND,
+]
 const HOVER_COLUMN_PAD = '\u00A0'
 const MAX_COLOR_HOVER_MATCH_CACHE_SIZE = 32
 
@@ -224,20 +229,24 @@ export async function getColorAtOffset(
     workspaceIsTrusted,
   }
 
-  const loadMatches = async (): Promise<ColorMatch[]> =>
-    await runColorDetectors({
-      context,
-      detectors,
-      onDetectorError,
-      text,
-    })
+  let detectorFailed = false
   const cachedMatches =
     matchCache && matchCacheKey ? matchCache.get(matchCacheKey) : undefined
-  const matches = cachedMatches ?? (await loadMatches())
+  const matches =
+    cachedMatches ??
+    (await runColorDetectors({
+      context,
+      detectors,
+      onDetectorError: message => {
+        detectorFailed = true
+        onDetectorError?.(message)
+      },
+      text,
+    }))
   if (cancellationToken?.isCancellationRequested) {
     return null
   }
-  if (!cachedMatches && matchCache && matchCacheKey) {
+  if (!cachedMatches && !detectorFailed && matchCache && matchCacheKey) {
     cacheCompletedMatches(matchCache, matchCacheKey, matches)
   }
 
@@ -442,7 +451,10 @@ function formatAlphaLine(hover: ColorHover, valueWidth: number): string {
  * @returns Encoded command URI for Markdown links.
  */
 function buildCommandLink(command: string, payload: unknown): string {
+  // Markdown link delimiters are left untouched by encodeURIComponent.
   const args = encodeURIComponent(JSON.stringify([payload]))
+    .replaceAll('(', '%28')
+    .replaceAll(')', '%29')
   return `command:${command}?${args}`
 }
 

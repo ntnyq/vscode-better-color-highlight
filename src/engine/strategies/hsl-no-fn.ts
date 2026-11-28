@@ -6,14 +6,12 @@ import { createCssMathContextChecker } from './shared/css-math-context'
  * Regex for bare HSL triplets (not wrapped in hsl() function).
  * e.g. "210, 50%, 50%" or "210 50% 50%"
  *
- * [^\S\n] matches whitespace but not newlines
- * Named backreference `sep` enforces consistent separator
+ * Separators permit horizontal whitespace or a comma with optional whitespace.
  * Hue: number optionally with deg/grad/rad/turn unit
  * Saturation and lightness must end with %
- * Terminates with ; | $ to avoid matching partial expressions
  */
 const HSL_NO_FN_REGEX =
-  /(?<hue>[\d.]+(?:deg|grad|rad|turn)?)[^\S\n]*(?<sep>[^\S\n]|,)[^\S\n]*(?<saturation>[\d.]+)%[^\S\n]*\k<sep>[^\S\n]*(?<lightness>[\d.]+)%(?:;| |$)/giu
+  /(?<![\w.+-])(?<hue>[+-]?[\d.]+(?:deg|grad|rad|turn)?)(?<first>[^\S\r\n]*,[^\S\r\n]*|[^\S\r\n]+)(?<saturation>[\d.]+)%(?<second>[^\S\r\n]*,[^\S\r\n]*|[^\S\r\n]+)(?<lightness>[\d.]+)%(?=[;\s<]|$)/giu
 
 /**
  * Detect bare HSL triplets not wrapped in hsl() function.
@@ -30,17 +28,22 @@ export function findHslNoFunction(text: string): ColorMatch[] {
     if (isInMath(m.index ?? 0)) {
       continue
     }
-    const { hue, lightness, saturation } = m.groups ?? {}
-    if (!hue || !saturation || !lightness) {
+    const { first, hue, lightness, saturation, second } = m.groups ?? {}
+    if (
+      !hue ||
+      !first ||
+      !second ||
+      first.includes(',') !== second.includes(',')
+    ) {
       continue
     }
 
-    const h = parseAngle(hue)
+    const h = parseAngle(hue.toLowerCase())
     const s = Number(saturation) / 100
     const l = Number(lightness) / 100
 
     // Validate HSL ranges
-    if (s < 0 || s > 1 || l < 0 || l > 1) {
+    if (!Number.isFinite(h) || !(s >= 0 && s <= 1 && l >= 0 && l <= 1)) {
       continue
     }
 
@@ -50,13 +53,13 @@ export function findHslNoFunction(text: string): ColorMatch[] {
     }
 
     const start = m.index ?? 0
-    const fullMatch = m[0].replace(/[; ]$/u, '')
-    const end = start + fullMatch.length
+    const end = start + m[0].length
 
     matches.push({
       start,
       end,
       color: rgbString(r, g, b),
+      editMode: 'read-only',
     })
   }
 

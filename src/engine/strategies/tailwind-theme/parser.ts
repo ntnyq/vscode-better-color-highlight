@@ -22,6 +22,7 @@ export interface ParsedTailwindThemeSource {
   readonly directives: readonly TailwindThemeDirective[]
   readonly filePath?: string
   readonly hasV4Signal: boolean
+  readonly sourceText?: string
   readonly themeDeclarations: readonly TailwindThemeDeclaration[]
 }
 

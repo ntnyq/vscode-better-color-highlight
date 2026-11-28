@@ -620,7 +620,9 @@ async function runCssDetectorsOnce(
         if (context.signal.isCancellationRequested) {
           return []
         }
-        matches.push(...result)
+        for (const match of result) {
+          matches.push(match)
+        }
       } catch {
         if (context.signal.isCancellationRequested) {
           return []

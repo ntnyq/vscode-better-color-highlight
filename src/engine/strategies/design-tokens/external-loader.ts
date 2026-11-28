@@ -280,7 +280,10 @@ export async function loadDesignTokenDocument(
       return null
     }
 
-    const source = createDesignTokenSource(document, filePath)
+    const source = {
+      ...createDesignTokenSource(document, filePath),
+      sourceText: text,
+    }
     cacheDesignTokenDocument(cacheKey, { source, signature })
     return source
   } catch {

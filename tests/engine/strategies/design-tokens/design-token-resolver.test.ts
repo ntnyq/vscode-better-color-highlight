@@ -1,11 +1,42 @@
 import { describe, expect, it } from 'vitest'
-import { resolveLocalDesignTokenColors } from '../../../../src/engine/strategies/design-tokens/resolver'
+import {
+  parseDesignTokenPointer,
+  resolveDesignTokenPointerValue,
+  resolveLocalDesignTokenColors,
+} from '../../../../src/engine/strategies/design-tokens/resolver'
 import type {
   DesignTokenEntry,
   ParsedDesignTokenDocument,
 } from '../../../../src/engine/strategies/design-tokens/types'
 
 const red = { colorSpace: 'srgb', components: [1, 0, 0] }
+
+describe(parseDesignTokenPointer, () => {
+  it('decodes the leading slash and escapes in a URI fragment', () => {
+    expect(
+      parseDesignTokenPointer('#%2Fbrand~1colors%2F~0red%2F$value'),
+    ).toStrictEqual(['brand/colors', '~red', '$value'])
+  })
+
+  it.each(['#/bad~', '#/bad~2', '#/bad%ZZ'])(
+    'rejects malformed pointer %s',
+    pointer => {
+      expect(parseDesignTokenPointer(pointer)).toBeNull()
+    },
+  )
+
+  it('requires canonical array indices while preserving object keys', () => {
+    expect(resolveDesignTokenPointerValue([red], ['00'])).toStrictEqual({
+      found: false,
+    })
+    expect(resolveDesignTokenPointerValue({ '00': red }, ['00'])).toStrictEqual(
+      {
+        found: true,
+        value: red,
+      },
+    )
+  })
+})
 
 /**
  * Create a token entry fixture with predictable definition and usage ranges.

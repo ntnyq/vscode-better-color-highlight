@@ -10,6 +10,7 @@ export interface CssVarDeclaration {
   readonly selectorContext: readonly string[]
   readonly sourceOrder: number
   readonly filePath?: string
+  readonly sourceText?: string
   readonly isImportant: boolean
   readonly isTrusted: boolean
   readonly nameRange: ColorSourceRange
@@ -26,6 +27,7 @@ export interface CssSourceContext {
 export interface CollectCssVarDeclarationOptions {
   readonly filePath?: string
   readonly trustedSelectors: readonly string[]
+  readonly includeSourceText?: boolean
   readonly sourceOrderOffset?: number
   readonly includeTopLevelDeclarations?: boolean
   readonly topLevelSelector?: string
@@ -263,6 +265,7 @@ export function collectCssVarDeclarations(
       selectorContext: [...selectorContext],
       sourceOrder,
       filePath: options.filePath,
+      ...(options.includeSourceText ? { sourceText: text } : {}),
       isTrusted: trustedSelectors.has(normalizedSelector),
     })
     sourceOrder++

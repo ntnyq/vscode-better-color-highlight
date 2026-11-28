@@ -6,10 +6,12 @@ import {
   shouldProcessLanguage,
 } from '../../engine/detection/registry'
 import { config } from '../../extension/config'
+import { shouldTrackDocument } from '../../extension/editor-filter'
 import { readObjectConfigValue } from '../../shared/config-value'
 import { logger } from '../../shared/logger'
 import {
   buildColorHoverMarkdown,
+  COLOR_HOVER_COMMANDS,
   getColorHover,
   type ColorHoverMatchCache,
 } from './color-hover'
@@ -20,6 +22,7 @@ import {
 export function useColorHover(
   dependencyRevision: Readonly<Ref<number>> = ref(0),
 ) {
+  let disposed = false
   let matchCache: ColorHoverMatchCache = new Map()
   const closeDisposable = workspace.onDidCloseTextDocument(() => {
     // Reopened documents can reuse both URI and version. Replace the cache so
@@ -29,7 +32,11 @@ export function useColorHover(
   })
   const disposable = languages.registerHoverProvider('*', {
     async provideHover(document, position, cancellationToken) {
-      if (!config.enable || !config.enableHover) {
+      if (
+        !config.enable ||
+        !config.enableHover ||
+        !shouldTrackDocument(document)
+      ) {
         return
       }
 
@@ -43,11 +50,13 @@ export function useColorHover(
 
       const text = document.getText()
       const offset = document.offsetAt(position)
+      const version = document.version
+      const revision = dependencyRevision.value
       const matchCacheKey = createHoverMatchCacheKey(
         document.uri.toString(),
-        document.version,
+        version,
         document.languageId,
-        dependencyRevision.value,
+        revision,
         workspace.isTrusted,
       )
       const hover = await getColorHover({
@@ -68,12 +77,21 @@ export function useColorHover(
         workspaceIsTrusted: workspace.isTrusted,
       })
 
-      if (!hover) {
+      if (
+        !hover ||
+        disposed ||
+        cancellationToken.isCancellationRequested ||
+        document.isClosed ||
+        document.version !== version ||
+        dependencyRevision.value !== revision ||
+        !config.enable ||
+        !config.enableHover
+      ) {
         return
       }
 
       const markdown = new MarkdownString(buildColorHoverMarkdown(hover), true)
-      markdown.isTrusted = true
+      markdown.isTrusted = { enabledCommands: COLOR_HOVER_COMMANDS }
 
       return new Hover(
         markdown,
@@ -86,6 +104,7 @@ export function useColorHover(
   })
 
   onDeactivate(() => {
+    disposed = true
     matchCache.clear()
     closeDisposable.dispose()
     disposable.dispose()

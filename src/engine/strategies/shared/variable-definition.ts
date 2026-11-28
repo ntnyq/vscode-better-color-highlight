@@ -7,6 +7,7 @@ export interface RangedVariableDefinition {
   readonly name: string
   readonly value: string
   readonly filePath: string
+  readonly sourceText?: string
   readonly nameRange: ColorSourceRange
   readonly valueRange: ColorSourceRange
 }
@@ -89,5 +90,8 @@ export function toColorDefinitionTarget(
       end: definition.valueRange.end,
     },
     targetSelectionRange: definition.nameRange,
+    ...(definition.sourceText === undefined
+      ? {}
+      : { targetText: definition.sourceText }),
   }
 }

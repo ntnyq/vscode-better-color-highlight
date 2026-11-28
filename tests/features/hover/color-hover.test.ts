@@ -227,6 +227,30 @@ describe(getColorHover, () => {
     expect(detector).toHaveBeenCalledTimes(2)
   })
 
+  it('retries matching after a detector failure for the same revision', async () => {
+    const detector = vi
+      .fn<ColorDetector>()
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValue([{ start: 0, end: 4, color: 'rgb(255, 0, 0)' }])
+    const matchCache = new Map()
+    const options = {
+      config: { ...defaultConfig, enableHover: true },
+      detectors: [detector],
+      filePath: 'file:///tmp/example.css',
+      languageId: 'css',
+      matchCache,
+      matchCacheKey: 'revision',
+      offset: 2,
+      text: '#f00',
+    }
+
+    await expect(getColorHover(options)).resolves.toBeNull()
+    await expect(getColorHover(options)).resolves.toMatchObject({
+      originalColor: 'rgb(255, 0, 0)',
+    })
+    expect(detector).toHaveBeenCalledTimes(2)
+  })
+
   it('bounds concurrently completed cache entries to 32 revisions', async () => {
     const deferredScan = Promise.withResolvers<null>()
     const detector = vi.fn<ColorDetector>(async () => {
@@ -468,7 +492,7 @@ describe(buildColorHoverMarkdown, () => {
     expect(result).toContain('command:color-highlight.adjustColorAlpha')
     expect(result).toContain('%22originalText%22%3A%22%23ff000080%22')
     expect(result).toContain(
-      '%22originalColor%22%3A%22rgba(255%2C%200%2C%200%2C%200.5)%22',
+      '%22originalColor%22%3A%22rgba%28255%2C%200%2C%200%2C%200.5%29%22',
     )
     expect(result).toContain('%22delta%22%3A-0.1')
     expect(result).toContain('%22delta%22%3A0.1')
@@ -481,7 +505,7 @@ describe(buildColorHoverMarkdown, () => {
     const result = buildColorHoverMarkdown({
       editMode: 'source',
       originalColor: 'rgb(255, 0, 0)',
-      originalText: 'Color(0xffff0000)',
+      originalText: 'Color(0xffff0000 /* ) */)',
       range: { end: 17, start: 0 },
       presentations: {
         alpha: '100%',
@@ -498,6 +522,9 @@ describe(buildColorHoverMarkdown, () => {
     expect(result).not.toContain('color-highlight.replaceColorAs')
     expect(result).toContain('command:color-highlight.adjustColorAlpha')
     expect(result).toContain('%22sourceKind%22%3A%22dart%22')
+    expect(result).toContain(
+      '%22originalText%22%3A%22Color%280xffff0000%20%2F*%20%29%20*%2F%29%22',
+    )
   })
 
   it('keeps copy actions but omits editing actions for read-only matches', () => {

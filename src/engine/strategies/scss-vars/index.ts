@@ -546,11 +546,21 @@ async function loadScssModule(
       }
     }
 
+    const { definitions } = bindScssVariables(
+      text,
+      filePath,
+      varDefs,
+      privateDefinitions,
+    )
+    for (const [name, definition] of definitions) {
+      if (definition.filePath === filePath) {
+        definitions.set(name, { ...definition, sourceText: text })
+      }
+    }
     return {
       filePath,
       namespace,
-      varDefs: bindScssVariables(text, filePath, varDefs, privateDefinitions)
-        .definitions,
+      varDefs: definitions,
     }
   } finally {
     state.resolvingFiles.delete(filePath)

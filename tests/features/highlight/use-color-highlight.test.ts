@@ -568,6 +568,33 @@ describe('useColorHighlight', () => {
     expect(documentTextRef.watchers.size).toBe(0)
   })
 
+  it('rebinds decorations when a new editor replaces the same URI and column', async () => {
+    setupTest()
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(255, 0, 0)' },
+    ])
+    const first = createEditor()
+    const replacement = {
+      ...createEditor(),
+      setDecorations: vi.fn<typeof setDecorations>(),
+    }
+    documentTextRef = createRef('#f00')
+    visibleEditorsRef = createRef<unknown[]>([first])
+    const { useColorHighlight } =
+      await import('../../../src/features/highlight/use-color-highlight')
+    useColorHighlight()
+    await flushPromises()
+
+    visibleEditorsRef.value = [replacement]
+    await flushPromises()
+    await flushPromises()
+
+    expect(documentTextRef.watchers.size).toBe(1)
+    expect(replacement.setDecorations).toHaveBeenCalledWith(expect.anything(), [
+      expect.anything(),
+    ])
+  })
+
   it('registers only one extension deactivate handler', async () => {
     setupTest()
     const editor = createEditor()

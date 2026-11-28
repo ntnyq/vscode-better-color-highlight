@@ -18,7 +18,8 @@ export async function replaceActiveEditorRange(
   if (
     !editor ||
     editor.document.uri.toString() !== payload.uri ||
-    !isValidOffsetRange(payload.range)
+    !isValidOffsetRange(payload.range) ||
+    payload.originalText.length !== payload.range.end - payload.range.start
   ) {
     return false
   }

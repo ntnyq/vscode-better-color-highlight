@@ -2,7 +2,7 @@ import type { ColorDetector, ColorMatch, StrategyContext } from './'
 import { arbitrateColorMatches } from './color-match'
 
 /**
- * Inputs for one concurrent detector run.
+ * Inputs for one detector run.
  */
 export interface RunColorDetectorsOptions {
   /** Context shared by every detector. */
@@ -25,7 +25,7 @@ export interface RunColorDetectorsOptions {
 }
 
 /**
- * Run color detectors concurrently while isolating individual failures.
+ * Run detectors sequentially when cancellable and concurrently otherwise.
  *
  * @param options - Detector inputs and optional observers
  * @returns Flattened successful matches in detector order
@@ -50,7 +50,9 @@ export async function runColorDetectors({
           return []
         }
         onDetectorResult?.(detectorName, result)
-        matches.push(...result)
+        for (const match of result) {
+          matches.push(match)
+        }
       } catch (error) {
         if (context.signal.isCancellationRequested) {
           return []

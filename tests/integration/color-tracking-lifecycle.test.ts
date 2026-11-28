@@ -58,6 +58,7 @@ vi.mock(
       },
       workspace: {
         isTrusted: true,
+        onDidGrantWorkspaceTrust: () => ({ dispose: () => {} }),
         onDidOpenTextDocument: vi.fn<
           (
             listener: (document: Vscode.TextDocument) => void,

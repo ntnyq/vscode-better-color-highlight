@@ -23,6 +23,7 @@ describe(findHslNoFunction, () => {
         start: prefix.length,
         end: prefix.length + 10,
         color: 'rgb(255, 0, 0)',
+        editMode: 'read-only',
       },
     ])
   })
@@ -35,5 +36,22 @@ describe(findHslNoFunction, () => {
   it('rejects invalid percentage values', () => {
     const result = findHslNoFunction('color: 0, 150%, 50%;')
     expect(result).toHaveLength(0)
+  })
+
+  it.each(['. 100% 50%', '0 1..2% 50%', '0 100% .%', 'color120 100% 50%'])(
+    'rejects invalid or partial bare HSL triplets: %s',
+    source => expect(findHslNoFunction(source)).toStrictEqual([]),
+  )
+
+  it('converts signed, case-insensitive angle units at the end of a line', () => {
+    const source = '-.5TURN 100% 50%'
+    expect(findHslNoFunction(`${source}\nnext`)).toStrictEqual([
+      {
+        start: 0,
+        end: source.length,
+        color: 'rgb(0, 255, 255)',
+        editMode: 'read-only',
+      },
+    ])
   })
 })

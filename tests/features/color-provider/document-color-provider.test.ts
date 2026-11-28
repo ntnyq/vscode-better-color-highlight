@@ -249,6 +249,16 @@ describe('document color provider', () => {
     expect(result[0].color).toStrictEqual(new TestColor(1, 0, 0, 0.502))
   })
 
+  it('discards ranges if the document changes while the picker scans', async () => {
+    configSnapshot.enableColorPicker = true
+    const { provideDocumentColors } =
+      await import('../../../src/features/color-provider/document-color-provider')
+    const changingDocument = { ...document, version: 1 }
+    const pending = provideDocumentColors(changingDocument, activeToken)
+    changingDocument.version++
+    await expect(pending).resolves.toStrictEqual([])
+  })
+
   it.each([
     {
       source:

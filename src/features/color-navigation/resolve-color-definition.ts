@@ -71,7 +71,8 @@ export async function resolveColorDefinition(
           (await resolveCssDefinition(text, offset, context))
         )
       }
-      case 'stylus': {
+      case 'stylus':
+      case 'styl': {
         return await resolveStylusVarDefinition(text, offset, context)
       }
       case 'yaml':
