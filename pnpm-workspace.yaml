@@ -9,6 +9,10 @@ allowBuilds:
 patchedDependencies:
   vscode-ext-gen@1.6.0: patches/vscode-ext-gen@1.6.0.patch
 
+overrides:
+  'changelogithub>changelogen': 0.6.2
+  '@vscode/vsce>minimatch': 11.0.9
+
 minimumReleaseAge: 0
 shellEmulator: true
 ignoreWorkspaceRootCheck: true
