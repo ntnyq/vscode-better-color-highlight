@@ -75,6 +75,4 @@ decoration rendering changes.
 
 ## Agent-Specific Instructions
 
-When running shell commands as an agent, prefix commands with `rtk`, for
-example `rtk pnpm test`. Exception: run `pnpm typecheck` directly because
-`rtk pnpm typecheck` can leave generated `.js` files in the worktree.
+Run `pnpm typecheck` directly.

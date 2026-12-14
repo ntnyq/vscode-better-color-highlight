@@ -853,9 +853,33 @@ Definition and Peek Definition while keeping color highlighting enabled, use:
 }
 ```
 
-When `color-highlight.enableHover` is enabled, each hover row shows compact
-copy and replace icons for HEX, RGB, HSL, and OKLCH values. The alpha row can
-decrease or increase transparency in 10 percentage point steps.
+Enable `color-highlight.enableHover` to see how a CSS custom property or DTCG
+alias resolves to a color. Hover over `var(--button-bg)` in this example to
+see `--button-bg → --primary → --blue-500 → #3b82f6`.
+
+```css
+:root {
+  --blue-500: #3b82f6;
+  --primary: var(--blue-500);
+  --button-bg: var(--primary);
+}
+
+.button {
+  background: var(--button-bg);
+}
+```
+
+The **Reference chain** section shows the filename and line of each selected
+declaration. With color navigation enabled, click a location to open its
+definition in supported workspaces. CSS fallbacks are marked when used, and
+functions such as `color-mix()` list their inputs separately. In the YAML
+example above, hovering over `{palette.brand}` shows `palette.accent` followed
+by `palette.brand`. DTCG `$ref` pointers follow the same cross-file settings
+and workspace trust requirements as highlighting.
+
+Hover rows offer copy actions for HEX, RGB, HSL, and OKLCH values. Editable
+colors also support replacement and alpha adjustments in 10 percentage point
+steps where the source syntax allows them. DTCG aliases remain copy-only.
 
 When `color-highlight.enableColorPicker` is enabled, detected colors are also
 provided to VS Code's native color picker with HEX, RGB, HSL, and OKLCH

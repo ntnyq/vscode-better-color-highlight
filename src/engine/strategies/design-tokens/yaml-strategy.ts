@@ -55,9 +55,10 @@ export function findYamlDesignTokens(
   ) {
     return resolveDesignTokenColors(document, {
       filePath: context.filePath,
+      locateReference: context.locateReference,
       signal: context.signal,
       workspaceReadBudget: context.workspaceReadBudget,
     })
   }
-  return resolveLocalDesignTokenColors(document)
+  return resolveLocalDesignTokenColors(document, context?.locateReference)
 }

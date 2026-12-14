@@ -54,7 +54,7 @@ export function resolveWorkspaceGlob(
  * @param value - The path or URI string to inspect
  * @returns Whether the value starts with a URI scheme
  */
-function isUriString(value: string): boolean {
+export function isUriString(value: string): boolean {
   return !WINDOWS_DRIVE_PATH_REGEX.test(value) && URI_PATH_REGEX.test(value)
 }
 

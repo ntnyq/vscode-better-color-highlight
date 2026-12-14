@@ -107,13 +107,16 @@ export function findJsonDesignTokens(
       if (externalFilePath) {
         return resolveDesignTokenColors(document, {
           filePath: externalFilePath,
+          locateReference: context?.locateReference,
           signal: context?.signal,
           workspaceReadBudget: context?.workspaceReadBudget,
         }).then(structuredMatches =>
           dedupeMatches([...matches, ...structuredMatches]),
         )
       }
-      matches.push(...resolveLocalDesignTokenColors(document))
+      matches.push(
+        ...resolveLocalDesignTokenColors(document, context?.locateReference),
+      )
     }
   }
 

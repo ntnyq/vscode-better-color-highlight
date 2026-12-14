@@ -10,7 +10,7 @@ describe(createCssMathContextChecker, () => {
     'HYpOt(inside)',
     'hypot(/* ) ; { */ inside)',
     'hypot(")" + inside)',
-    "hypot('\\\')' + inside)",
+    String.raw`hypot('\')' + inside)`,
     'hypot(/* inside */ 1)',
     'hypot("inside")',
   ])('recognizes math operands in %s', source => {

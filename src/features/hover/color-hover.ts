@@ -2,6 +2,8 @@ import type {
   ColorDetector,
   ColorEditMode,
   ColorMatch,
+  ColorReference,
+  ColorReferenceLocation,
   ColorSourceKind,
   StrategyContext,
 } from '../../engine/detection'
@@ -14,6 +16,7 @@ import {
   type ColorPresentations,
 } from '../../shared/color/presentation'
 import { readObjectConfigValue } from '../../shared/config-value'
+import { createReferenceLocator, formatReferenceChain } from './reference-chain'
 
 /**
  * Copy command identifiers keyed by presentation format.
@@ -57,6 +60,8 @@ export type ColorHoverMatchCache = Map<string, ColorMatch[]>
  * Hover data for a detected color under the cursor.
  */
 export interface ColorHover {
+  readonly references?: readonly ColorReference[]
+
   /** Whether source-editing actions are safe for this match. */
   readonly editMode?: ColorEditMode
 
@@ -171,7 +176,7 @@ export async function getColorHover(
   if (!options.config.enableHover) {
     return null
   }
-  return await getColorAtOffset(options)
+  return await getColorAtOffset(options, true)
 }
 
 /**
@@ -179,6 +184,7 @@ export async function getColorHover(
  */
 export async function getColorAtOffset(
   options: ColorHoverOptions,
+  includeReferences = false,
 ): Promise<ColorHover | null> {
   const {
     cancellationToken,
@@ -211,6 +217,9 @@ export async function getColorAtOffset(
   }
 
   const context: StrategyContext = {
+    locateReference: includeReferences
+      ? createReferenceLocator(filePath, text)
+      : undefined,
     ansiPalette: readObjectConfigValue(config, 'ansiPalette', {}),
     languageId,
     signal: cancellationToken,
@@ -264,6 +273,7 @@ export async function getColorAtOffset(
 
   return {
     ...(match.editMode ? { editMode: match.editMode } : {}),
+    ...(match.references && { references: match.references }),
     originalColor: match.color,
     originalText: text.slice(match.start, match.end),
     presentations,
@@ -303,7 +313,10 @@ function cacheCompletedMatches(
  * @param presentations - Color strings to display and copy.
  * @returns Trusted markdown body with command links.
  */
-export function buildColorHoverMarkdown(hover: ColorHover): string {
+export function buildColorHoverMarkdown(
+  hover: ColorHover,
+  definitionLink?: (location: ColorReferenceLocation) => string | undefined,
+): string {
   const { presentations } = hover
   const valueWidth = getHoverValueWidth(hover)
   const lines = [
@@ -322,6 +335,11 @@ export function buildColorHoverMarkdown(hover: ColorHover): string {
   ]
   if (canEditColor(hover)) {
     lines.push(formatAlphaLine(hover, valueWidth))
+  }
+  if (hover.references?.length) {
+    lines.push(
+      formatReferenceChain(hover.references, presentations.hex, definitionLink),
+    )
   }
 
   return lines.join('\n\n')

@@ -39,14 +39,10 @@ export function resolveDesignTokenDefinition(
 
   const source = createDesignTokenSource(document, options.filePath)
   if (options.resolveDesignTokensAcrossFiles && options.workspaceIsTrusted) {
-    return resolveExternalDesignToken(
-      token,
-      source,
-      new Set(),
-      0,
-      createWorkspaceReadBudget(64),
-      options.signal,
-    ).then(resolved => toDefinitionTarget(token, resolved))
+    return resolveExternalDesignToken(token, source, new Set(), 0, {
+      workspaceReadBudget: createWorkspaceReadBudget(64),
+      signal: options.signal,
+    }).then(resolved => toDefinitionTarget(token, resolved))
   }
 
   return toDefinitionTarget(

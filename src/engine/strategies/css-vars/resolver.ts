@@ -3,7 +3,12 @@ import type {
   ColorDefinitionTarget,
   ColorSourceRange,
 } from '../../definition/types'
-import type { ColorMatch, StrategyContext } from '../../detection'
+import type {
+  ColorMatch,
+  ColorReference,
+  ReferenceLocator,
+  StrategyContext,
+} from '../../detection'
 import { resolveShorthandColor } from '../color-functions'
 import {
   formatCssColor,
@@ -99,6 +104,7 @@ type CssVarResolution =
   | {
       readonly status: 'resolved'
       readonly color: string
+      readonly references?: readonly ColorReference[]
     }
   | {
       readonly status: 'missing'
@@ -165,15 +171,16 @@ export async function resolveCssVarMatches(
       0,
       { remaining: 1024 },
     )
-    const parsed =
-      expanded.status === 'resolved'
-        ? parseCssColorExpression(expanded.value)
-        : null
+    if (expanded.status !== 'resolved') {
+      continue
+    }
+    const parsed = parseCssColorExpression(expanded.value)
     if (parsed) {
       matches.push({
         start: candidate.start,
         end: candidate.end,
         color: formatCssColor(parsed),
+        ...(expanded.references && { references: expanded.references }),
       })
     }
   }
@@ -215,6 +222,7 @@ export async function resolveCssVarMatches(
       start: usage.originRange.start,
       end: usage.originRange.end,
       color: result.color,
+      ...(result.references && { references: result.references }),
     })
   }
 
@@ -295,15 +303,9 @@ async function resolveCssVarUsage(
   depth: number,
   canUseInvalidFallback: boolean,
 ): Promise<CssVarResolution> {
-  if (depth > MAX_RESOLUTION_DEPTH) {
+  if (depth > MAX_RESOLUTION_DEPTH || seen.has(usage.name)) {
     return canUseInvalidFallback
-      ? resolveInvalidFallback(usage, context, options, seen, depth)
-      : { status: 'invalid' }
-  }
-
-  if (seen.has(usage.name)) {
-    return canUseInvalidFallback
-      ? resolveInvalidFallback(usage, context, options, seen, depth)
+      ? resolveFallback(usage, context, options, seen, depth, 'invalid')
       : { status: 'invalid' }
   }
 
@@ -328,19 +330,14 @@ async function resolveCssVarUsage(
     depth + 1,
   )
 
-  if (result.status === 'missing') {
-    return resolveFallback(usage, context, options, seen, depth)
+  if (
+    result.status === 'missing' ||
+    (result.status === 'invalid' && canUseInvalidFallback)
+  ) {
+    return resolveFallback(usage, context, options, seen, depth, result.status)
   }
 
-  if (result.status !== 'invalid') {
-    return result
-  }
-
-  if (!canUseInvalidFallback) {
-    return { status: 'invalid' }
-  }
-
-  return resolveInvalidFallback(usage, context, options, seen, depth)
+  return withCssReference(result, options, usage.name, candidate.declaration)
 }
 
 /**
@@ -353,17 +350,18 @@ async function resolveCssVarUsage(
  * @returns Resolved fallback color or missing state
  */
 async function resolveFallback(
-  usage: Pick<CssVarUsage, 'fallback'>,
+  usage: Pick<CssVarUsage, 'name' | 'fallback'>,
   context: CssVarSourceContext | undefined,
   options: IndexedCssVarOptions,
   seen: ReadonlySet<string>,
   depth: number,
+  status: 'missing' | 'invalid' = 'missing',
 ): Promise<CssVarResolution> {
   if (usage.fallback === undefined) {
-    return { status: 'missing' }
+    return { status }
   }
 
-  return await resolveCssVarValue(
+  const result = await resolveCssVarValue(
     usage.fallback,
     undefined,
     context,
@@ -371,36 +369,45 @@ async function resolveFallback(
     seen,
     depth + 1,
   )
+  return withCssReference(result, options, usage.name)
 }
 
-/**
- * Resolve a fallback used after an invalid declaration or cycle.
- *
- * @param usage - Usage with an optional fallback value
- * @param options - Resolver declaration sets
- * @param seen - Variable names already visited in this chain
- * @param depth - Current recursion depth
- * @returns Resolved fallback color or invalid state
- */
-async function resolveInvalidFallback(
-  usage: Pick<CssVarUsage, 'fallback'>,
-  context: CssVarSourceContext | undefined,
+function withCssReference(
+  result: CssVarResolution,
   options: IndexedCssVarOptions,
-  seen: ReadonlySet<string>,
-  depth: number,
-): Promise<CssVarResolution> {
-  if (usage.fallback === undefined) {
-    return { status: 'invalid' }
+  name: string,
+  declaration?: CssVarDeclaration,
+): CssVarResolution {
+  const locate = options.strategyContext?.locateReference
+  if (!locate || result.status !== 'resolved') {
+    return result
   }
+  return {
+    ...result,
+    references: [
+      createCssReference(locate, name, declaration, result.references),
+    ],
+  }
+}
 
-  return await resolveCssVarValue(
-    usage.fallback,
-    undefined,
-    context,
-    options,
-    seen,
-    depth + 1,
-  )
+function createCssReference(
+  locate: ReferenceLocator,
+  name: string,
+  declaration: CssVarDeclaration | undefined,
+  children: readonly ColorReference[] | undefined,
+): ColorReference {
+  if (!declaration) {
+    return { name, fallback: true, children }
+  }
+  return {
+    name,
+    location: locate(
+      declaration.nameRange.start,
+      declaration.filePath,
+      declaration.sourceText,
+    ),
+    children,
+  }
 }
 
 /**
@@ -442,16 +449,17 @@ async function resolveCssVarValue(
         depth,
         { remaining: 1024 },
       )
-      const parsed =
-        expanded.status === 'resolved'
-          ? parseCssColorExpression(expanded.value)
-          : null
+      if (expanded.status !== 'resolved') {
+        return expanded
+      }
+      const parsed = parseCssColorExpression(expanded.value)
       return parsed
-        ? { status: 'resolved', color: formatCssColor(parsed) }
-        : {
-            status:
-              expanded.status === 'resolved' ? 'non-color' : expanded.status,
+        ? {
+            status: 'resolved',
+            color: formatCssColor(parsed),
+            references: expanded.references,
           }
+        : { status: 'non-color' }
     }
 
     return await resolveCssVarUsage(
@@ -487,7 +495,11 @@ async function resolveCssVarValue(
 }
 
 type ExpandedCssValue =
-  | { readonly status: 'resolved'; readonly value: string }
+  | {
+      readonly status: 'resolved'
+      readonly value: string
+      readonly references?: readonly ColorReference[]
+    }
   | { readonly status: 'invalid' | 'ambiguous' | 'missing' }
 
 /**
@@ -515,7 +527,12 @@ function expandCssColorVariables(
   }
   let result = value
   const usages = getOutermostCssVarUsages(findCssVarUsages(value))
-  for (const usage of usages.toReversed()) {
+  const locate = options.strategyContext?.locateReference
+  const references: ColorReference[] | undefined =
+    locate && usages.length > 0 ? [] : undefined
+  // Substitute right to left to preserve offsets, retaining source order for hovers.
+  for (let index = usages.length - 1; index >= 0; index--) {
+    const usage = usages[index]
     if (seen.has(usage.name)) {
       return { status: 'invalid' }
     }
@@ -529,16 +546,15 @@ function expandCssColorVariables(
     }
     const nextSeen = new Set(seen)
     nextSeen.add(usage.name)
-    const source =
-      candidate.status === 'found'
-        ? candidate.declaration.value
-        : usage.fallback
+    let declaration =
+      candidate.status === 'found' ? candidate.declaration : undefined
+    const source = declaration?.value ?? usage.fallback
     if (source === undefined) {
       return { status: 'missing' }
     }
     let expanded = expandCssColorVariables(
       source,
-      candidate.status === 'found' ? candidate.declaration : context,
+      declaration ?? context,
       options,
       nextSeen,
       depth + 1,
@@ -546,9 +562,10 @@ function expandCssColorVariables(
     )
     if (
       expanded.status === 'missing' &&
-      candidate.status === 'found' &&
+      declaration &&
       usage.fallback !== undefined
     ) {
+      declaration = undefined
       expanded = expandCssColorVariables(
         usage.fallback,
         context,
@@ -561,6 +578,14 @@ function expandCssColorVariables(
     if (expanded.status !== 'resolved') {
       return expanded
     }
+    if (locate && references) {
+      references[index] = createCssReference(
+        locate,
+        usage.name,
+        declaration,
+        expanded.references,
+      )
+    }
     result =
       result.slice(0, usage.originRange.start) +
       expanded.value +
@@ -569,7 +594,7 @@ function expandCssColorVariables(
       return { status: 'invalid' }
     }
   }
-  return { status: 'resolved', value: result }
+  return { status: 'resolved', value: result, references }
 }
 
 /**

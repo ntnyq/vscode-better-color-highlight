@@ -1,6 +1,7 @@
 import { onDeactivate, ref } from 'reactive-vscode'
 import type { Ref } from 'reactive-vscode'
-import { Hover, languages, MarkdownString, Range, workspace } from 'vscode'
+import { Hover, languages, MarkdownString, Range, Uri, workspace } from 'vscode'
+import type { ColorReferenceLocation } from '../../engine/detection'
 import {
   getStrategies,
   shouldProcessLanguage,
@@ -9,6 +10,7 @@ import { config } from '../../extension/config'
 import { shouldTrackDocument } from '../../extension/editor-filter'
 import { readObjectConfigValue } from '../../shared/config-value'
 import { logger } from '../../shared/logger'
+import { isUriString } from '../../shared/workspace/file-system'
 import {
   buildColorHoverMarkdown,
   COLOR_HOVER_COMMANDS,
@@ -90,7 +92,13 @@ export function useColorHover(
         return
       }
 
-      const markdown = new MarkdownString(buildColorHoverMarkdown(hover), true)
+      const markdown = new MarkdownString(
+        buildColorHoverMarkdown(
+          hover,
+          config.enableColorNavigation ? buildDefinitionLink : undefined,
+        ),
+        true,
+      )
       markdown.isTrusted = { enabledCommands: COLOR_HOVER_COMMANDS }
 
       return new Hover(
@@ -109,6 +117,23 @@ export function useColorHover(
     closeDisposable.dispose()
     disposable.dispose()
   })
+}
+
+function buildDefinitionLink({
+  filePath,
+  line,
+  column,
+}: ColorReferenceLocation) {
+  const uri = isUriString(filePath) ? Uri.parse(filePath) : Uri.file(filePath)
+  if (!['file', 'vscode-remote', 'vscode-vfs'].includes(uri.scheme)) {
+    return
+  }
+  const target = uri
+    .with({ fragment: '' })
+    .toString()
+    .replaceAll('(', '%28')
+    .replaceAll(')', '%29')
+  return `${target}#L${line},${column}`
 }
 
 /**

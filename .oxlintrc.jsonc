@@ -154,6 +154,8 @@
         "vitest/require-hook": "off",
         "vitest/valid-title": "off",
         "vitest/max-expects": "off",
+        "vitest/padding-around-all": "off",
+        "vitest/padding-around-expect-groups": "off",
         "vitest/prefer-called-once": "off",
         "vitest/prefer-to-be-truthy": "off",
         "vitest/prefer-to-be-falsy": "off",

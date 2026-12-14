@@ -3,9 +3,12 @@ import type { ColorDetector, ColorMatch } from '../../../src/engine/detection'
 import { getStrategies } from '../../../src/engine/detection/registry'
 import {
   buildColorHoverMarkdown,
+  getColorAtOffset,
   getColorHover,
 } from '../../../src/features/hover/color-hover'
+import { formatReferenceChain } from '../../../src/features/hover/reference-chain'
 import type { NestedScopedConfigs } from '../../../src/meta'
+import * as files from '../../../src/shared/workspace/file-system'
 import { semanticColorFixtures } from '../../fixtures/semantic-colors'
 
 const defaultConfig: NestedScopedConfigs = {
@@ -41,6 +44,277 @@ const defaultConfig: NestedScopedConfigs = {
   markRuler: true,
   debug: false,
 }
+
+/**
+ * Use the registered language detectors and target the last matching usage.
+ */
+function referenceOptions(text: string, source: string, languageId = 'css') {
+  const config = { ...defaultConfig, enableHover: true }
+  const filePath = `file:///workspace/main.${languageId}`
+  return {
+    config,
+    detectors: getStrategies(languageId, config, filePath),
+    filePath,
+    languageId,
+    offset: text.lastIndexOf(source) + 1,
+    text,
+  }
+}
+
+describe('color reference chains', () => {
+  it('follows the winning CSS declarations and reuses the scan at other offsets', async () => {
+    const text = [
+      ':root {',
+      '  --blue-500: #3b82f6 !important;',
+      '  --blue-500: red;',
+      '  --primary: var(--blue-500);',
+      '  --button-bg: var(--primary);',
+      '}',
+      '.other { --primary: green; }',
+      '.button { background: var(--button-bg); }',
+    ].join('\r\n')
+    const input = {
+      ...referenceOptions(text, 'var(--button-bg)'),
+      matchCache: new Map(),
+      matchCacheKey: 'main.css:1',
+    }
+    const first = await getColorHover(input)
+    expect(first?.presentations.hex).toBe('#3b82f6')
+    expect(first?.originalText).toBe('var(--button-bg)')
+    const markdown = buildColorHoverMarkdown(
+      first!,
+      location => `${location.filePath}#L${location.line},${location.column}`,
+    )
+    expect(markdown.slice(markdown.indexOf('**Reference chain**'))).toMatch(
+      /`--button-bg`.*main\.css#L5,3.*→ `--primary`.*main\.css#L4,3.*→ `--blue-500`.*main\.css#L2,3.*→ `#3b82f6`/su,
+    )
+    const cached = await getColorHover({
+      ...input,
+      detectors: [],
+      offset: text.indexOf('var(--blue-500)'),
+    })
+    expect(cached?.references).toMatchObject([{ name: '--blue-500' }])
+    expect(buildColorHoverMarkdown(cached!)).toContain('`main.css:2`')
+    expect(buildColorHoverMarkdown(cached!)).not.toContain('Go to Definition')
+    const command = await getColorAtOffset(
+      referenceOptions(text, 'var(--button-bg)'),
+    )
+    expect(command?.references).toBeUndefined()
+  })
+
+  it.each(['initial', 'var(--missing)', 'var(--loop)'])(
+    'marks the selected fallback without linking the discarded value %s',
+    async value => {
+      const input = referenceOptions(
+        `:root { --safe: #abc; --loop: var(--x); --x: ${value}; }
+         a { color: var(--x, var(--safe)); }`,
+        'var(--x,',
+      )
+      const hover = await getColorHover(input)
+      expect(hover?.references).toMatchObject([
+        { name: '--x', fallback: true, children: [{ name: '--safe' }] },
+      ])
+      expect(hover?.references?.[0].location).toBeUndefined()
+      const markdown = buildColorHoverMarkdown(hover!)
+      expect(markdown).toContain('`--x` (fallback)')
+      expect(markdown).toContain('→ `#aabbcc`')
+      expect(markdown).not.toContain('`--loop`')
+    },
+  )
+
+  it('keeps independent inputs of a mixed color in source order', async () => {
+    const text = `:root {
+      --red: red; --blue: blue;
+      --mix: color-mix(in srgb, var(--red), var(--missing, var(--blue)));
+    }
+    .button { color: var(--mix); }`
+    const hover = await getColorHover(referenceOptions(text, 'var(--mix)'))
+    expect(hover?.references).toMatchObject([
+      {
+        name: '--mix',
+        children: [
+          { name: '--red' },
+          { name: '--missing', fallback: true, children: [{ name: '--blue' }] },
+        ],
+      },
+    ])
+    expect(buildColorHoverMarkdown(hover!)).toContain('Result → `#800080`')
+    const expression = await getColorHover(referenceOptions(text, 'color-mix'))
+    expect(expression?.references).toStrictEqual(
+      hover?.references?.[0].children,
+    )
+  })
+
+  it('traces curly aliases and escaped pointers to a DTCG group root', async () => {
+    const text = `{
+      "brand/colors": {
+        "$root": { "$type": "color", "$value": { "colorSpace": "srgb", "components": [0, 0, 1] } }
+      },
+      "semantic": { "base": { "$ref": "#/brand~1colors/$root/$value" } },
+      "button": { "$value": "{semantic.base}" }
+    }`
+    const hover = await getColorHover(
+      referenceOptions(text, '{semantic.base}', 'jsonc'),
+    )
+    expect(hover?.editMode).toBe('read-only')
+    const markdown = buildColorHoverMarkdown(hover!)
+    expect(markdown).toMatch(
+      /`button`.*main\.jsonc:6.*`semantic\.base`.*main\.jsonc:5.*`brand\/colors`.*main\.jsonc:3.*→ `#0000ff`/su,
+    )
+    expect(markdown).not.toContain('color-highlight.replaceColor')
+    const literal = await getColorHover(
+      referenceOptions(text, '[0, 0, 1]', 'jsonc'),
+    )
+    expect(buildColorHoverMarkdown(literal!)).not.toContain('Reference chain')
+  })
+
+  it('shows the complete longest supported DTCG chain and rejects one more hop', async () => {
+    const aliases = Object.fromEntries(
+      Array.from({ length: 33 }, (_, index) => [
+        `link${index}`,
+        { $value: `{link${index + 1}}` },
+      ]),
+    )
+    const text = JSON.stringify({
+      ...aliases,
+      link33: {
+        $type: 'color',
+        $value: { colorSpace: 'srgb', components: [1, 0, 0] },
+      },
+    })
+    const hover = await getColorHover(referenceOptions(text, '{link2}', 'json'))
+    const markdown = buildColorHoverMarkdown(hover!)
+    expect(markdown.match(/`link\d+`/gu)).toHaveLength(33)
+    expect(markdown).toContain('`link33`')
+    await expect(
+      getColorHover(referenceOptions(text, '{link1}', 'json')),
+    ).resolves.toBeNull()
+  })
+
+  it('shows a raw pointer without inventing a token definition', async () => {
+    const text = JSON.stringify({
+      $extensions: { red: { colorSpace: 'srgb', components: [1, 0, 0] } },
+      alias: { $type: 'color', $ref: '#/$extensions/red' },
+    })
+    const hover = await getColorHover(
+      referenceOptions(text, '#/$extensions/red', 'json'),
+    )
+    expect(hover?.references?.[0].children).toStrictEqual([
+      { name: '#/$extensions/red' },
+    ])
+  })
+
+  it('bounds large input lists and preserves the result after truncation', () => {
+    const inputs = Array.from({ length: 40 }, (_, index) => ({
+      name: `--input-${index}`,
+    }))
+    expect(formatReferenceChain(inputs, '#123456')).not.toContain('…')
+    const markdown = formatReferenceChain(
+      [...inputs, { name: '--omitted' }],
+      '#123456',
+    )
+    expect(markdown).toContain('`--input-39`')
+    expect(markdown).not.toContain('--omitted')
+    expect(markdown).toContain('…  \nResult → `#123456`')
+  })
+
+  it.each([
+    [
+      'css',
+      '.a { --c: red } .b { --c: blue } .x { color: var(--c); }',
+      'var(--c)',
+    ],
+    ['css', ':root { --a: var(--a); } h1 { color: var(--a); }', 'var(--a)'],
+    ['yaml', "a:\n  $value: '{b}'\nb:\n  $value: '{a}'", '{a}'],
+    ['json', '{"a":{"$value":"{unknown}"}}', '{unknown}'],
+  ])(
+    'omits unresolved references in %s: %s',
+    async (languageId, text, expression) => {
+      await expect(
+        getColorHover(referenceOptions(text, expression, languageId)),
+      ).resolves.toBeNull()
+    },
+  )
+
+  it.each([
+    {
+      languageId: 'css',
+      text: ':root { --action: var(--brand); } button { color: var(--action); }',
+      expression: 'var(--action)',
+      target: 'theme.css',
+      content: ':root {\r\n  --brand: var(--base);\n  --base: #ff0000;\n}',
+      names: ['--action', '--brand', '--base'],
+    },
+    {
+      languageId: 'json',
+      text: '{"action":{"$ref":"./theme.yaml#/brand/$value"}}',
+      expression: './theme.yaml',
+      target: 'theme.yaml',
+      content:
+        "$type: color\r\nbrand: { $value: '{base}' }\nbase: { $value: { colorSpace: srgb, components: [1, 0, 0] } }",
+      names: ['action', 'brand', 'base'],
+    },
+  ])(
+    'uses trusted cross-file snapshots in $languageId',
+    async ({ languageId, text, expression, target, content, names }) => {
+      const stat = vi
+        .spyOn(files, 'statWorkspaceFile')
+        .mockResolvedValue({ mtimeMs: 1, size: content.length })
+      const read = vi
+        .spyOn(files, 'readWorkspaceFile')
+        .mockResolvedValue(content)
+      const directory = vi
+        .spyOn(files, 'workspacePathIsDirectory')
+        .mockResolvedValue(false)
+      try {
+        const input = referenceOptions(text, expression, languageId)
+        input.config.resolveCssVariablesAcrossFiles = true
+        input.config.cssVariablePaths = [target]
+        input.config.resolveDesignTokensAcrossFiles = true
+        await expect(
+          getColorHover({ ...input, workspaceIsTrusted: false }),
+        ).resolves.toBeNull()
+        expect(stat).not.toHaveBeenCalled()
+        const hover = await getColorHover({
+          ...input,
+          workspaceIsTrusted: true,
+        })
+        expect(read).toHaveBeenCalledTimes(1)
+        const filePath = `file:///workspace/${target}`
+        const origin = hover?.references?.[0]
+        expect(origin?.name).toBe(names[0])
+        expect(origin?.children).toMatchObject([
+          {
+            name: names[1],
+            location: { filePath, line: 2 },
+            children: [{ name: names[2], location: { filePath, line: 3 } }],
+          },
+        ])
+        expect(buildColorHoverMarkdown(hover!)).toContain(`${target}:3`)
+      } finally {
+        stat.mockRestore()
+        read.mockRestore()
+        directory.mockRestore()
+      }
+    },
+  )
+
+  it('keeps Markdown, line breaks, and theme icons in token names inert', async () => {
+    const name = 'a`\n[click](command:color-highlight.copyColorAsHex)$(zap)'
+    const text = JSON.stringify({
+      brand: {
+        $type: 'color',
+        $value: { colorSpace: 'srgb', components: [1, 0, 0] },
+      },
+      [name]: { $value: '{brand}' },
+    })
+    const hover = await getColorHover(referenceOptions(text, '{brand}', 'json'))
+    const markdown = buildColorHoverMarkdown(hover!)
+    expect(markdown).toContain(String.raw`a\u0060\u000a`)
+    expect(markdown).not.toContain('[click](')
+    expect(markdown).not.toContain('$(zap)')
+  })
+})
 
 describe(getColorHover, () => {
   it.each(semanticColorFixtures)(

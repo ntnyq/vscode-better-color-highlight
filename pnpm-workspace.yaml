@@ -11,7 +11,7 @@ patchedDependencies:
 
 overrides:
   'changelogithub>changelogen': 0.6.2
-  '@vscode/vsce>minimatch': 11.0.9
+  '@vscode/vsce>minimatch': 11.0.12
 
 minimumReleaseAge: 0
 shellEmulator: true

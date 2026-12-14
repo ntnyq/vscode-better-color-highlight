@@ -225,17 +225,17 @@ Add or update Vitest coverage for:
 Run the focused tests while implementing:
 
 ```bash
-rtk pnpm test tests/features/hover/color-hover.test.ts
-rtk pnpm test tests/extension/commands.test.ts
+pnpm test tests/features/hover/color-hover.test.ts
+pnpm test tests/extension/commands.test.ts
 ```
 
 Before finishing implementation, run the local gate:
 
 ```bash
-rtk pnpm run format:check
-rtk pnpm run lint
+pnpm run format:check
+pnpm run lint
 pnpm typecheck
-rtk pnpm run test:unit
+pnpm run test:unit
 ```
 
 ## README Updates

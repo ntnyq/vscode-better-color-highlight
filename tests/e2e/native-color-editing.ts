@@ -475,6 +475,19 @@ export async function assertNativeColorEditing(): Promise<void> {
       await waitForConfigValue(key, true)
     }
 
+    await assertReferenceHover(
+      'css.css',
+      'var(--root-brand)',
+      '--root-brand',
+      '--named-red',
+    )
+    await assertReferenceHover(
+      'tokens.yaml',
+      '{palette.primary}',
+      'palette.alias',
+      'palette.primary',
+    )
+
     for (const fixture of NATIVE_COLOR_FIXTURES) {
       for (const endOfLine of [EndOfLine.LF, EndOfLine.CRLF]) {
         await assertNativeColorFixture(fixture, endOfLine)
@@ -486,6 +499,71 @@ export async function assertNativeColorEditing(): Promise<void> {
       await waitForConfigValue(key, effectiveValue)
     }
   }
+}
+
+/**
+ * Verify the actual hover range, order, and source locations in both hosts.
+ */
+async function assertReferenceHover(
+  file: string,
+  expression: string,
+  origin: string,
+  target: string,
+): Promise<void> {
+  const folder = workspace.workspaceFolders?.[0]
+  assertCondition(folder, 'Reference hovers require the playground workspace')
+  const document = await workspace.openTextDocument(
+    Uri.joinPath(folder.uri, file),
+  )
+  const text = document.getText()
+  const offset = text.indexOf(expression)
+  assertCondition(offset !== -1, `Missing ${expression} in ${file}`)
+  const hovers = await commands.executeCommand<Hover[]>(
+    'vscode.executeHoverProvider',
+    document.uri,
+    document.positionAt(offset + 1),
+  )
+  for (const hover of hovers ?? []) {
+    for (const content of hover.contents) {
+      const markdown = typeof content === 'string' ? content : content.value
+      const chain = markdown.split('**Reference chain**')[1]
+      if (!chain) {
+        continue
+      }
+      assertCondition(hover.range, 'Expected a reference range')
+      assertEqual(
+        document.getText(hover.range),
+        expression,
+        'Reference hover range',
+      )
+      const first = chain.indexOf(origin)
+      assertCondition(
+        first !== -1 && chain.indexOf(target) > first,
+        `Unexpected reference chain in ${file}: ${chain}`,
+      )
+      const name = target.split('.').at(-1)
+      const declarationOffset = text.indexOf(`${name}:`)
+      assertCondition(
+        declarationOffset !== -1,
+        `Missing declaration of ${target}`,
+      )
+      const declaration = document.positionAt(declarationOffset)
+      assertCondition(
+        chain.includes(`${file}:${declaration.line + 1}`),
+        'Expected definition line',
+      )
+      if (document.uri.scheme === 'file') {
+        assertCondition(
+          chain.includes(
+            `#L${declaration.line + 1},${declaration.character + 1}`,
+          ),
+          'Expected a link to the definition name',
+        )
+      }
+      return
+    }
+  }
+  throw new Error(`Missing reference hover for ${expression} in ${file}`)
 }
 
 /**

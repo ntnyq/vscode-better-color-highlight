@@ -8,8 +8,11 @@ import {
 } from '../../../shared/workspace/file-system'
 import type { WorkspaceReadBudget } from '../../../shared/workspace/read-budget'
 import { createWorkspaceReadBudget } from '../../../shared/workspace/read-budget'
-import type { CancellationSignal, ColorMatch } from '../../detection'
-import { resolveDtcgColor } from './color'
+import type {
+  CancellationSignal,
+  ColorMatch,
+  ReferenceLocator,
+} from '../../detection'
 import { parseJsonDesignTokenDocument } from './json-document'
 import {
   createDesignTokenCycleKey,
@@ -18,9 +21,10 @@ import {
   getDesignTokenCurlyReferencePath,
   getDesignTokenPointerPath,
   MAX_DESIGN_TOKEN_REFERENCE_DEPTH,
-  mergeDesignTokenType,
   parseDesignTokenPointer,
+  resolveDesignTokenAlias,
   resolveDesignTokenPointerValue,
+  toDesignTokenMatch,
 } from './resolver'
 import type { DesignTokenSource, ResolvedDesignToken } from './resolver'
 import type { DesignTokenEntry, ParsedDesignTokenDocument } from './types'
@@ -36,10 +40,15 @@ interface ReferenceTarget {
   readonly pointer: readonly string[]
 }
 
-export interface ResolveDesignTokenColorsOptions {
-  readonly filePath: string
+interface DesignTokenResolutionOptions {
+  readonly locateReference?: ReferenceLocator
+
   readonly signal?: CancellationSignal
   readonly workspaceReadBudget?: WorkspaceReadBudget
+}
+
+export interface ResolveDesignTokenColorsOptions extends DesignTokenResolutionOptions {
+  readonly filePath: string
 }
 
 const MAX_EXTERNAL_FILE_SIZE = 512 * 1024
@@ -76,39 +85,20 @@ export async function resolveDesignTokenColors(
   if (options.signal?.isCancellationRequested) {
     return []
   }
-  const resolveToken = async (
-    token: DesignTokenEntry,
-  ): Promise<ColorMatch | null> => {
-    if (options.signal?.isCancellationRequested) {
-      return null
-    }
+  const resolution = { ...options, workspaceReadBudget }
+  const matches: ColorMatch[] = []
+  for (const token of document.tokens) {
     const resolved = await resolveExternalDesignToken(
       token,
       source,
       new Set(),
       0,
-      workspaceReadBudget,
-      options.signal,
+      resolution,
     )
-    if (options.signal?.isCancellationRequested || resolved?.type !== 'color') {
-      return null
-    }
-    const color = resolveDtcgColor(resolved.value)
-    return color
-      ? {
-          start: token.range.start,
-          end: token.range.end,
-          color,
-          editMode: 'read-only',
-        }
-      : null
-  }
-  const matches: ColorMatch[] = []
-  for (const token of document.tokens) {
-    const match = await resolveToken(token)
     if (options.signal?.isCancellationRequested) {
       return []
     }
+    const match = toDesignTokenMatch(token, resolved)
     if (match) {
       matches.push(match)
     }
@@ -124,9 +114,9 @@ export async function resolveExternalDesignToken(
   source: DesignTokenSource,
   resolving: ReadonlySet<string>,
   depth: number,
-  workspaceReadBudget?: WorkspaceReadBudget,
-  signal?: CancellationSignal,
+  options: DesignTokenResolutionOptions = {},
 ): Promise<ResolvedDesignToken | null> {
+  const { locateReference, signal, workspaceReadBudget } = options
   if (signal?.isCancellationRequested) {
     return null
   }
@@ -158,16 +148,17 @@ export async function resolveExternalDesignToken(
       return null
     }
 
-    return mergeDesignTokenType(
-      token.type,
+    return resolveDesignTokenAlias(
+      token,
+      source,
       await resolveExternalPointer(
         targetSource,
         target.pointer,
         nextResolving,
         depth + 1,
-        workspaceReadBudget,
-        signal,
+        options,
       ),
+      locateReference,
     )
   }
 
@@ -175,16 +166,17 @@ export async function resolveExternalDesignToken(
   if (curlyPath) {
     const target = findDesignToken(source, curlyPath)
     return target.status === 'found'
-      ? mergeDesignTokenType(
-          token.type,
+      ? resolveDesignTokenAlias(
+          token,
+          source,
           await resolveExternalDesignToken(
             target.token,
             source,
             nextResolving,
             depth + 1,
-            workspaceReadBudget,
-            signal,
+            options,
           ),
+          locateReference,
         )
       : null
   }
@@ -325,10 +317,9 @@ async function resolveExternalPointer(
   pointer: readonly string[],
   resolving: ReadonlySet<string>,
   depth: number,
-  workspaceReadBudget?: WorkspaceReadBudget,
-  signal?: CancellationSignal,
+  options: DesignTokenResolutionOptions,
 ): Promise<ResolvedDesignToken | null> {
-  if (signal?.isCancellationRequested) {
+  if (options.signal?.isCancellationRequested) {
     return null
   }
   const tokenPath = getDesignTokenPointerPath(pointer)
@@ -343,8 +334,7 @@ async function resolveExternalPointer(
         source,
         resolving,
         depth,
-        workspaceReadBudget,
-        signal,
+        options,
       )
     }
   }

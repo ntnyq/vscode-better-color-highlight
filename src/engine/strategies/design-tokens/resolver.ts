@@ -1,4 +1,8 @@
-import type { ColorMatch } from '../../detection'
+import type {
+  ColorMatch,
+  ColorReference,
+  ReferenceLocator,
+} from '../../detection'
 import { resolveDtcgColor } from './color'
 import type { DesignTokenEntry, ParsedDesignTokenDocument } from './types'
 
@@ -9,19 +13,18 @@ export interface DesignTokenSource {
   readonly tokenIndex: ReadonlyMap<string, DesignTokenEntry | null>
 }
 
-export type ResolvedDesignToken =
+export type ResolvedDesignToken = {
+  readonly type?: string
+  readonly value: unknown
+  readonly references?: readonly ColorReference[]
+} & (
   | {
       readonly kind: 'token'
       readonly source: DesignTokenSource
       readonly token: DesignTokenEntry
-      readonly type?: string
-      readonly value: unknown
     }
-  | {
-      readonly kind: 'value'
-      readonly type?: string
-      readonly value: unknown
-    }
+  | { readonly kind: 'value' }
+)
 
 export type DesignTokenLookup =
   | { readonly status: 'found'; readonly token: DesignTokenEntry }
@@ -56,28 +59,44 @@ export function createDesignTokenSource(
  */
 export function resolveLocalDesignTokenColors(
   document: ParsedDesignTokenDocument,
+  locateReference?: ReferenceLocator,
 ): ColorMatch[] {
   const source = createDesignTokenSource(document)
   const matches: ColorMatch[] = []
 
   for (const token of document.tokens) {
-    const resolved = resolveLocalDesignToken(token, source, new Set(), 0)
-    if (resolved?.type !== 'color') {
-      continue
-    }
-
-    const color = resolveDtcgColor(resolved.value)
-    if (color) {
-      matches.push({
-        start: token.range.start,
-        end: token.range.end,
-        color,
-        editMode: 'read-only',
-      })
+    const resolved = resolveLocalDesignToken(
+      token,
+      source,
+      new Set(),
+      0,
+      locateReference,
+    )
+    const match = toDesignTokenMatch(token, resolved)
+    if (match) {
+      matches.push(match)
     }
   }
 
   return matches
+}
+
+export function toDesignTokenMatch(
+  token: DesignTokenEntry,
+  resolved: ResolvedDesignToken | null,
+): ColorMatch | null {
+  if (resolved?.type !== 'color') {
+    return null
+  }
+  const color = resolveDtcgColor(resolved.value)
+  return color
+    ? {
+        ...token.range,
+        color,
+        editMode: 'read-only',
+        ...(resolved.references && { references: resolved.references }),
+      }
+    : null
 }
 
 /**
@@ -88,6 +107,7 @@ export function resolveLocalDesignToken(
   source: DesignTokenSource,
   resolving: ReadonlySet<string>,
   depth: number,
+  locateReference?: ReferenceLocator,
 ): ResolvedDesignToken | null {
   const tokenKey = createDesignTokenCycleKey(source.filePath, token.path)
   if (depth > MAX_DESIGN_TOKEN_REFERENCE_DEPTH || resolving.has(tokenKey)) {
@@ -102,9 +122,17 @@ export function resolveLocalDesignToken(
     if (!pointer) {
       return null
     }
-    return mergeDesignTokenType(
-      token.type,
-      resolveLocalDesignTokenPointer(source, pointer, nextResolving, depth + 1),
+    return resolveDesignTokenAlias(
+      token,
+      source,
+      resolveLocalDesignTokenPointer(
+        source,
+        pointer,
+        nextResolving,
+        depth + 1,
+        locateReference,
+      ),
+      locateReference,
     )
   }
 
@@ -112,14 +140,17 @@ export function resolveLocalDesignToken(
   if (curlyPath) {
     const target = findDesignToken(source, curlyPath)
     return target.status === 'found'
-      ? mergeDesignTokenType(
-          token.type,
+      ? resolveDesignTokenAlias(
+          token,
+          source,
           resolveLocalDesignToken(
             target.token,
             source,
             nextResolving,
             depth + 1,
+            locateReference,
           ),
+          locateReference,
         )
       : null
   }
@@ -141,6 +172,7 @@ export function resolveLocalDesignTokenPointer(
   pointer: readonly string[],
   resolving: ReadonlySet<string>,
   depth: number,
+  locateReference?: ReferenceLocator,
 ): ResolvedDesignToken | null {
   const tokenPath = getDesignTokenPointerPath(pointer)
   if (tokenPath) {
@@ -149,7 +181,13 @@ export function resolveLocalDesignTokenPointer(
       return null
     }
     if (target.status === 'found') {
-      return resolveLocalDesignToken(target.token, source, resolving, depth)
+      return resolveLocalDesignToken(
+        target.token,
+        source,
+        resolving,
+        depth,
+        locateReference,
+      )
     }
   }
 
@@ -251,20 +289,49 @@ export function resolveDesignTokenPointerValue(
   return { found: true, value: current }
 }
 
-/**
- * Apply an explicit alias type while rejecting known mismatches.
- */
-export function mergeDesignTokenType(
-  explicitType: string | undefined,
+export function resolveDesignTokenAlias(
+  token: DesignTokenEntry,
+  source: DesignTokenSource,
   resolved: ResolvedDesignToken | null,
+  locate?: ReferenceLocator,
 ): ResolvedDesignToken | null {
-  if (!resolved) {
+  if (
+    !resolved ||
+    (token.type && resolved.type && token.type !== resolved.type)
+  ) {
     return null
   }
-  if (explicitType && resolved.type && explicitType !== resolved.type) {
-    return null
+  const type = token.type ?? resolved.type
+  if (!locate || (type && type !== 'color')) {
+    return { ...resolved, type }
   }
-  return { ...resolved, type: explicitType ?? resolved.type }
+  const children = resolved.references ?? [
+    resolved.kind === 'token'
+      ? createTokenReference(resolved.token, resolved.source, locate)
+      : { name: token.reference ?? '#' },
+  ]
+  return {
+    ...resolved,
+    type,
+    references: [{ ...createTokenReference(token, source, locate), children }],
+  }
+}
+
+function createTokenReference(
+  token: DesignTokenEntry,
+  source: DesignTokenSource,
+  locate: ReferenceLocator,
+): ColorReference {
+  return {
+    name: token.path.join('.') || '$root',
+    location:
+      token.definitionRange &&
+      locate(
+        token.definitionRange.start,
+        source.filePath || undefined,
+        source.sourceText,
+      ),
+  }
 }
 
 /**

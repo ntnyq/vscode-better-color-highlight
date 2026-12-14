@@ -21,6 +21,8 @@ export interface ColorMatch {
    */
   readonly color: string
 
+  readonly references?: readonly ColorReference[]
+
   /** Source syntax used to resolve and safely edit the color. */
   readonly sourceKind?: ColorSourceKind
 
@@ -30,6 +32,30 @@ export interface ColorMatch {
    */
   readonly editMode?: ColorEditMode
 }
+
+export interface ColorReference {
+  readonly name: string
+
+  readonly location?: ColorReferenceLocation
+
+  readonly fallback?: boolean
+
+  readonly children?: readonly ColorReference[]
+}
+
+export interface ColorReferenceLocation {
+  readonly filePath: string
+
+  readonly line: number
+
+  readonly column: number
+}
+
+export type ReferenceLocator = (
+  offset: number,
+  filePath?: string,
+  sourceText?: string,
+) => ColorReferenceLocation | undefined
 
 /** Source-editing behavior supported by a detected color match. */
 export type ColorEditMode = 'generic' | 'source' | 'read-only'
@@ -84,6 +110,8 @@ export interface CancellationSignal {
  * Context passed to strategies that may need additional info.
  */
 export interface StrategyContext {
+  locateReference?: ReferenceLocator
+
   /** Optional cancellation shared by detector and dependency-loader work. */
   signal?: CancellationSignal
 
