@@ -35,6 +35,15 @@ const COLOR_UTILITY_PREFIXES = [
 ] as const
 
 /**
+ * Every utility body contains a literal prefix and hyphen, even in an
+ * escaped selector or behind variants. Only the token parser decides validity.
+ */
+const COLOR_UTILITY_MARKER_REGEX = new RegExp(
+  `(?:${COLOR_UTILITY_PREFIXES.join('|')})-`,
+  'u',
+)
+
+/**
  * Unescaped delimiters that end a utility even inside square brackets.
  */
 const HARD_TOKEN_BOUNDARY_REGEX = /[\s"'`{}]/u
@@ -127,6 +136,9 @@ export interface TailwindColorUtility {
 export function findTailwindColorUtilities(
   text: string,
 ): TailwindColorUtility[] {
+  if (!COLOR_UTILITY_MARKER_REGEX.test(text)) {
+    return []
+  }
   const utilities: TailwindColorUtility[] = []
   let start = 0
 
@@ -227,6 +239,7 @@ function parseCandidate(
   isClassSelector = false,
 ): TailwindColorUtility | null {
   if (
+    !candidate.includes('-') ||
     candidate.startsWith('-') ||
     candidate.includes('${') ||
     candidate.includes('\\${')
@@ -240,6 +253,10 @@ function parseCandidate(
   const segments = splitTopLevel(value, ':')
   if (!segments || segments.some(segment => !segment)) {
     return null
+  }
+  if (segments.length === 1) {
+    const parsed = parseBody(value)
+    return parsed ? { ...parsed, end, start, variants: [] } : null
   }
   const validSuffix = Array.from({ length: segments.length + 1 }, () => false)
   validSuffix[segments.length] = true

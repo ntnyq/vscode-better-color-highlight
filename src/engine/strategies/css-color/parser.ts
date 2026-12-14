@@ -182,40 +182,37 @@ const COLOR_FUNCTION_SPACES: ReadonlySet<CssColorSpace> = new Set([
  * Scan complete, balanced CSS color function ranges.
  *
  * @param text - Source to scan for supported function names.
- * @returns Balanced candidates, including nested calls, before validating their
- *   arguments.
+ * @returns Balanced candidates in closing parenthesis order, including nested
+ *   calls, before validating their arguments.
  */
 export function scanCssColorFunctions(text: string): FunctionCandidate[] {
+  if (!text.includes('(')) {
+    return []
+  }
   const candidates: FunctionCandidate[] = []
-  const stack: {
-    readonly name?: string
-    readonly start?: number
-    readonly supportedDepth: number
-  }[] = []
+  // An unsupported call still consumes a closing parenthesis, but needs no
+  // source metadata and does not count toward the color nesting limit.
+  const stack: ReturnType<typeof getFunctionHead>[] = []
   let supportedDepth = 0
 
   for (let index = 0; index < text.length; index++) {
     if (text[index] === '(') {
       const head = getFunctionHead(text, index)
-      if (head && SUPPORTED_COLOR_FUNCTIONS.has(head.name)) {
+      if (head) {
         supportedDepth++
       }
-      stack.push({ ...head, supportedDepth })
+      stack.push(head)
       continue
     }
     if (text[index] !== ')') {
       continue
     }
     const entry = stack.pop()
-    if (entry?.name && SUPPORTED_COLOR_FUNCTIONS.has(entry.name)) {
-      supportedDepth--
+    if (!entry) {
+      continue
     }
-    if (
-      !entry?.name ||
-      entry.start === undefined ||
-      !SUPPORTED_COLOR_FUNCTIONS.has(entry.name) ||
-      entry.supportedDepth > MAX_COLOR_EXPRESSION_DEPTH
-    ) {
+    supportedDepth--
+    if (supportedDepth >= MAX_COLOR_EXPRESSION_DEPTH) {
       continue
     }
     candidates.push({
@@ -230,7 +227,7 @@ export function scanCssColorFunctions(text: string): FunctionCandidate[] {
 }
 
 /**
- * Read a CSS function name immediately before an opening parenthesis.
+ * Read a supported color function name immediately before an opening parenthesis.
  */
 function getFunctionHead(
   text: string,
@@ -240,13 +237,15 @@ function getFunctionHead(
   while (start > 0 && /[-\w]/u.test(text[start - 1])) {
     start--
   }
-  const name = text.slice(start, openIndex)
-  if (/[.$]/u.test(text[start - 1] ?? '')) {
+  if (
+    start === openIndex ||
+    text[start - 1] === '.' ||
+    text[start - 1] === '$'
+  ) {
     return undefined
   }
-  return /^[a-z][\w-]*$/iu.test(name)
-    ? { name: name.toLowerCase(), start }
-    : undefined
+  const name = text.slice(start, openIndex).toLowerCase()
+  return SUPPORTED_COLOR_FUNCTIONS.has(name) ? { name, start } : undefined
 }
 
 /**

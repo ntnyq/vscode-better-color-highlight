@@ -529,4 +529,18 @@ describe(findTailwindThemeColors, () => {
         .size,
     ).toBe(2)
   })
+
+  it('keeps opacity and ranges separate for repeated arbitrary colors', () => {
+    const text = 'bg-[#fff]/50 text-[#fff] hover:border-[#fff]/25'
+    expect(
+      findTailwindThemeColors(text).map(({ start, end, color }) => [
+        text.slice(start, end),
+        color,
+      ]),
+    ).toStrictEqual([
+      ['bg-[#fff]/50', 'rgba(255, 255, 255, 0.5)'],
+      ['text-[#fff]', 'rgb(255, 255, 255)'],
+      ['hover:border-[#fff]/25', 'rgba(255, 255, 255, 0.25)'],
+    ])
+  })
 })

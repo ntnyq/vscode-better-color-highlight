@@ -15,10 +15,11 @@ const HYPRLAND_RGBA_HEX_REGEX =
 
 /**
  * Short, semicolon-terminated custom property values to test for bare color
- * channels.
+ * channels. The first value character must be non-whitespace so the bounded
+ * value cannot repeatedly consume the leading whitespace on a missing ';'.
  */
 const CSS_VAR_SHORTHAND_REGEX =
-  /(?<![-\w])(?<propName>--[\w-]+)\s*:\s*(?<value>[^;{}]{1,256});/giu
+  /(?<![-\w])(?<propName>--[\w-]+)\s*:\s*(?<value>[^\s;{}][^;{}]{0,255});/giu
 
 /**
  * Color functions that can supply the missing wrapper around a channel list.
@@ -35,11 +36,20 @@ type ShorthandSpace = 'hsl' | 'lab' | 'lch' | 'oklab' | 'oklch' | 'rgb'
 export function findColorFunctions(text: string): ColorMatch[] {
   const matches: ColorMatch[] = []
 
-  for (const candidate of scanCssColorFunctions(text)) {
+  // Visit closing parentheses right to left so a parent precedes its children.
+  // Only a valid parent can suppress the nested calls inside its range.
+  const candidates = scanCssColorFunctions(text)
+  let acceptedStart = text.length
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const candidate = candidates[index]
+    if (candidate.start >= acceptedStart) {
+      continue
+    }
     const parsed = parseCssColorExpression(candidate.source)
     if (!parsed) {
       continue
     }
+    acceptedStart = candidate.start
     matches.push({
       start: candidate.start,
       end: candidate.end,
@@ -47,11 +57,13 @@ export function findColorFunctions(text: string): ColorMatch[] {
     })
   }
 
-  matches.push(
-    ...findHyprlandRgbaHexColors(text),
-    ...findCssVariableShorthands(text),
-  )
-  return arbitrateColorMatches(matches)
+  const hyprland = findHyprlandRgbaHexColors(text)
+  const shorthands = findCssVariableShorthands(text)
+  if (hyprland.length === 0 && shorthands.length === 0) {
+    matches.reverse()
+    return matches
+  }
+  return arbitrateColorMatches([...matches, ...hyprland, ...shorthands])
 }
 
 /**

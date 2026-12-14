@@ -110,6 +110,25 @@ describe('loadTailwindThemeSources', () => {
     expect(readFile).not.toHaveBeenCalled()
   })
 
+  it('skips configured stylesheets when no valid utility needs a theme', async () => {
+    const { findTailwindThemeColors } =
+      await import('../../../../src/engine/strategies/tailwind-theme')
+    setFile('/repo/theme.css', '@theme { --color-brand: red; }')
+    const result = findTailwindThemeColors(
+      '<div class="flex bg- debug-red-500">',
+      {
+        filePath: '/repo/page.html',
+        languageId: 'html',
+        tailwindStylesheetPaths: ['theme.css'],
+        workspaceIsTrusted: true,
+      },
+    )
+
+    await expect(result).resolves.toStrictEqual([])
+    expect(statFile).not.toHaveBeenCalled()
+    expect(readFile).not.toHaveBeenCalled()
+  })
+
   it('expands CSS files, directories, and globs in configured source order', async () => {
     const { loadTailwindThemeSources } = await importSources()
     const direct = '/repo/direct.css'

@@ -12,6 +12,9 @@ import {
  * @returns Full call ranges for successfully parsed HWB colors.
  */
 export function findHwb(text: string): ColorMatch[] {
+  if (!/hwb\(/iu.test(text)) {
+    return []
+  }
   const matches: ColorMatch[] = []
   for (const { name, source, start, end } of scanCssColorFunctions(text)) {
     if (name !== 'hwb') {

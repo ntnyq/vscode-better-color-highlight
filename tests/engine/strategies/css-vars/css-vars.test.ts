@@ -1065,6 +1065,29 @@ describe(findCssVars, () => {
     expect(result).toStrictEqual([])
   })
 
+  it('skips external sources without calls and accepts whitespace before a var parenthesis', async () => {
+    const context = {
+      languageId: 'css',
+      filePath: '/workspace/src/app.css',
+      resolveCssVariablesAcrossFiles: true,
+      cssVariablePaths: ['/workspace/tokens.css'],
+    }
+    const declarations = ':root { --brand: HWB(0 0% 0%); }'
+    await expect(findCssVars(declarations, context)).resolves.toStrictEqual([])
+    expect(loadCssVarSourceDeclarationsMock).not.toHaveBeenCalled()
+
+    const usage = 'var \n (--brand)'
+    const text = `${declarations} .a { color: ${usage}; }`
+    await expect(findCssVars(text, context)).resolves.toStrictEqual([
+      {
+        start: text.indexOf(usage),
+        end: text.indexOf(usage) + usage.length,
+        color: 'rgb(255, 0, 0)',
+      },
+    ])
+    expect(loadCssVarSourceDeclarationsMock).toHaveBeenCalledTimes(1)
+  })
+
   it('does not read external paths when cross-file resolution is disabled by default', async () => {
     const text = '.cls { color: var(--brand); }'
 

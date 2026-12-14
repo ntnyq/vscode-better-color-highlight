@@ -201,6 +201,12 @@ type CssVarResolution =
 const MAX_RESOLUTION_DEPTH = 16
 
 /**
+ * After the first batch, allow a few milliseconds of work between timer
+ * yields. Fast lookups still check cancellation on every iteration.
+ */
+const YIELD_INTERVAL_MS = 4
+
+/**
  * Selector and at-rule information passed between recursive lookups.
  */
 export type CssVarSourceContext = Pick<
@@ -222,18 +228,22 @@ export async function resolveCssVarMatches(
   if (input.strategyContext?.signal?.isCancellationRequested) {
     return []
   }
+  const usages = findCssVarUsages(text)
+  if (usages.length === 0) {
+    return []
+  }
   const options = indexCssVarOptions(input)
   const matches: ColorMatch[] = []
-
-  const usages = findCssVarUsages(text)
   let usageIndex = 0
   let workCount = 0
+  let nextYieldAt = 0
   const candidates = scanCssColorFunctions(text).sort(
     (a, b) => a.start - b.start,
   )
   for (const candidate of candidates) {
-    if (++workCount % 256 === 0) {
+    if (++workCount % 256 === 0 && performance.now() >= nextYieldAt) {
       await waitFor(0)
+      nextYieldAt = performance.now() + YIELD_INTERVAL_MS
     }
     if (options.strategyContext?.signal?.isCancellationRequested) {
       return []
@@ -269,8 +279,9 @@ export async function resolveCssVarMatches(
   let scannedOffset = 0
   let declarationStart = -1
   for (const usage of getOutermostCssVarUsages(usages)) {
-    if (++workCount % 256 === 0) {
+    if (++workCount % 256 === 0 && performance.now() >= nextYieldAt) {
       await waitFor(0)
+      nextYieldAt = performance.now() + YIELD_INTERVAL_MS
     }
     if (options.strategyContext?.signal?.isCancellationRequested) {
       return []
@@ -890,6 +901,9 @@ function findCssDeclarationEnd(text: string, start: number): number {
  * @returns Parsed variable usages with source offsets
  */
 export function findCssVarUsages(text: string): CssVarUsage[] {
+  if (!text.includes('var')) {
+    return []
+  }
   const usages: CssVarUsage[] = []
   const pendingCalls = new Map<
     number,

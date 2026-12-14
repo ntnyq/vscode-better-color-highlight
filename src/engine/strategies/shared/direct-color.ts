@@ -1,7 +1,6 @@
-import type { ColorDetector, StrategyContext } from '../../detection'
+import type { ColorMatch, StrategyContext } from '../../detection'
 import { findColorFunctions } from '../color-functions'
 import { findHexRGBA, findHexARGB } from '../hex'
-import { findHwb } from '../hwb'
 import { findNamedColors } from '../named-colors'
 
 /**
@@ -18,28 +17,28 @@ type DirectColorContext = Partial<
  * @param context - Optional strategy context with parser settings
  * @returns Resolved rgb()/rgba() string, or null when the value is not a color
  */
-export async function resolveDirectColor(
+export function resolveDirectColor(
   value: string,
   context?: DirectColorContext,
 ): Promise<string | null> {
-  const strategies: ColorDetector[] = [
-    context?.useARGB ? findHexARGB : findHexRGBA,
-    findColorFunctions,
-    findHwb,
-  ]
-  if (context?.namedColorMatchMode !== 'never') {
-    strategies.push(findNamedColors)
-  }
-
   const detectorContext: StrategyContext | undefined = context?.languageId
     ? { ...context, languageId: context.languageId }
     : undefined
-  const results = await Promise.all(
-    strategies.map(strategy => strategy(value, detectorContext)),
+  // Only a whole-value match is eligible. The function scanner also covers
+  // hwb(), Hyprland rgba() and channel shorthand declarations.
+  let matches: ColorMatch[]
+  if (/^(?:#|0x)/iu.test(value)) {
+    const findHex = context?.useARGB ? findHexARGB : findHexRGBA
+    matches = findHex(value, detectorContext)
+  } else if (value.includes('(') || value.startsWith('--')) {
+    matches = findColorFunctions(value)
+  } else if (context?.namedColorMatchMode === 'never') {
+    return Promise.resolve(null)
+  } else {
+    matches = findNamedColors(value, detectorContext)
+  }
+  const [first] = matches
+  return Promise.resolve(
+    first?.start === 0 && first.end === value.length ? first.color : null,
   )
-  const exactMatch = results
-    .flat()
-    .find(match => match.start === 0 && match.end === value.length)
-
-  return exactMatch?.color ?? null
 }

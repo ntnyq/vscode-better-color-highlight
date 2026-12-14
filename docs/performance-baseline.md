@@ -1,8 +1,8 @@
 # Color detection performance baseline
 
-The [latest run](#sign-related-css-math-2026-10-25) passes all 43 fixtures,
-including the sign-related math follow-up. Earlier measurements below are
-historical.
+The [latest comparison](#document-detection-2026-12-14) covers all 56 fixtures.
+The [complete results](./performance-2026-12-14.csv) include both latency
+percentiles and the number of runs per version.
 
 ## Initial baseline, 2026-10-02
 
@@ -275,3 +275,76 @@ Raw results are retained under ignored `.benchmarks/` files named
 `scientific-css-math.json`, `bounded-malformed-scientific-css-math.json`, and
 `unclosed-scientific-css-math.json`. Unit tests separately verify evaluation,
 rejection, resource limits, and recovery ranges.
+
+## Document detection, 2026-12-14
+
+Compared `a831dd7` with the optimized working tree on the same Apple M5 Pro,
+macOS arm64, Node 26.13.1, pnpm 12.29.0 and Vitest 5.1.2. The four new
+[document fixtures](../benchmarks/document-detection.bench.ts) use the default
+strategy registry, a cancellation signal and overlap resolution. Each
+measurement covers one complete in-memory document scan. File I/O, VS Code
+activation and decoration rendering are outside the measurement.
+
+Before the changes, individual detector timings on the TypeScript fixture
+showed about 2.09 ms in Tailwind detection with zero matches. On the CSS
+literal fixture, Tailwind detection took about 1.63 ms and variable detection
+about 2.00 ms. Neither detector returned any matches there.
+
+| Document                                  | Matches | Before p50 (ms) | After p50 (ms) | p50 change | Before p99 (ms) | After p99 (ms) |
+| ----------------------------------------- | ------: | --------------: | -------------: | ---------: | --------------: | -------------: |
+| 500 TypeScript statements without colors  |       0 |           2.188 |          0.116 |     -94.7% |           3.220 |          0.152 |
+| 400 CSS rules with HEX and OKLCH literals |     800 |           4.371 |          0.748 |     -82.9% |           4.875 |          1.128 |
+| 1,000 CSS rules with scoped variables     |   2,000 |          13.052 |          4.862 |     -62.8% |          13.989 |          5.649 |
+| 500 HTML elements with Tailwind utilities |   1,500 |           3.894 |          1.911 |     -50.9% |           4.492 |          2.382 |
+
+All four match arrays were equal across versions, including source ranges,
+colors and ordering. Each benchmark also checks its expected match count
+before timing.
+
+### Changes and trade-offs
+
+- Tailwind checks for a supported prefix and scans tokens before loading any
+  theme. Repeated arbitrary values share one parsed color per scan. Opacity
+  and ranges stay local to each utility.
+- CSS variable detection skips documents without a possible call. Literal
+  resolution selects one parser by syntax. After the first 256 work items,
+  the resolver checks every 256 items whether 4 ms of processing have elapsed
+  since the previous yield. Cancellation checks still run on each item.
+- The CSS scanner visits calls in reverse closing order. A valid outer
+  function suppresses repeated evaluation of its nested colors.
+  Invalid parents leave their children eligible. Shorthand parsing separates
+  leading whitespace from the 256-character value limit.
+
+| Focused fixture                            | Runs per version | Before p50 (ms) | After p50 (ms) | Before p99 (ms) | After p99 (ms) |
+| ------------------------------------------ | ---------------: | --------------: | -------------: | --------------: | -------------: |
+| 20,000 variable declarations and uses      |                1 |         213.098 |        100.845 |         219.082 |        108.946 |
+| 40,000 selector fragments before a utility |                1 |          59.990 |         11.557 |          65.312 |         12.336 |
+| 64,000 spaces in an unterminated shorthand |                1 |          25.798 |          0.074 |          30.776 |          0.099 |
+| 24 nested relative colors around a mix     |                3 |           1.213 |          0.119 |           1.578 |          0.151 |
+| 500 elements with mixed Tailwind utilities |                3 |           5.665 |          2.982 |           6.372 |          3.517 |
+| HEX and CSS function detectors alone       |                3 |           0.687 |          0.695 |           1.125 |          1.197 |
+| Scientific CSS math                        |                3 |           4.401 |          4.205 |           5.220 |          4.749 |
+
+The isolated literal detector median increased by 0.008 ms (+1.2%). The
+scientific math median fell by 4.5%. In the first full optimized run,
+the malformed and unclosed CSS comparison fixtures recorded p99 values
+of 64.242 and 16.757 ms. Across three runs, their median p99 values were
+6.582 and 0.823 ms respectively. The
+[full CSV](./performance-2026-12-14.csv) retains increases and decreases.
+
+### Reproduction
+
+Use the same benchmark files and dependencies on both revisions. Copy
+`benchmarks/document-detection.bench.ts` to the baseline checkout first.
+Run `pnpm bench` separately for each version and save the JSON files from
+`.benchmarks/` before repeating. The baseline measured the original 52
+fixtures together and the four added fixtures separately. The optimized
+version ran all 56 together. For the 19 rows marked with three runs, each
+version also ran twice in focused batches. The remaining rows report the
+first run per version. Use `pnpm bench -t 'document detection'` for just the
+four document cases.
+
+Each reported percentile is the median of that percentile across the
+recorded runs. Percentage changes use unrounded milliseconds, computed as
+`100 × (after / before − 1)`. Negative values indicate lower latency.
+These local measurements are informational and impose no CI thresholds.

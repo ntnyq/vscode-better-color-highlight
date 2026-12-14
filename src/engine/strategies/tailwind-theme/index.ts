@@ -117,11 +117,15 @@ export function resolveTailwindColorUtilities(
     return findWithConfiguredTheme(text, normalizedContext)
   }
 
+  const utilities = findTailwindColorUtilities(text)
+  if (utilities.length === 0) {
+    return []
+  }
   const source = parseTailwindThemeSource(text, normalizedContext.filePath)
   const theme = resolveTailwindThemeImmediately([source], {
     mode: normalizedContext.tailwindColorMode,
   })
-  return resolveUtilities(text, theme)
+  return resolveUtilities(utilities, theme)
 }
 
 /**
@@ -134,6 +138,10 @@ async function findWithConfiguredTheme(
   if (context.signal?.isCancellationRequested) {
     return []
   }
+  const utilities = findTailwindColorUtilities(text)
+  if (utilities.length === 0) {
+    return []
+  }
   const sources = await loadTailwindThemeSources(text, context)
   if (context.signal?.isCancellationRequested) {
     return []
@@ -144,21 +152,22 @@ async function findWithConfiguredTheme(
   if (context.signal?.isCancellationRequested) {
     return []
   }
-  return resolveUtilities(text, theme)
+  return resolveUtilities(utilities, theme)
 }
 
 /**
- * Resolve utility colors and opacity modifiers, removing duplicate matches.
+ * The scanner emits each token range once. Reuse decoded arbitrary colors
+ * within this document, applying opacity separately for each occurrence.
  */
 function resolveUtilities(
-  text: string,
+  utilities: readonly TailwindColorUtility[],
   theme: TailwindColorTheme,
 ): ResolvedTailwindColorUtility[] {
   const matches: ResolvedTailwindColorUtility[] = []
-  const seen = new Set<string>()
+  const arbitraryColors = new Map<string, string | null>()
 
-  for (const utility of findTailwindColorUtilities(text)) {
-    const baseColor = resolveUtilityColor(utility, theme)
+  for (const utility of utilities) {
+    const baseColor = resolveUtilityColor(utility, theme, arbitraryColors)
     if (!baseColor) {
       continue
     }
@@ -167,13 +176,7 @@ function resolveUtilities(
       continue
     }
     const color = alpha === undefined ? baseColor : applyAlpha(baseColor, alpha)
-    if (!color) {
-      continue
-    }
-
-    const key = `${utility.start}:${utility.end}:${color}`
-    if (!seen.has(key)) {
-      seen.add(key)
+    if (color) {
       matches.push({ color, utility })
     }
   }
@@ -210,9 +213,16 @@ async function projectResolvedUtilities(
 function resolveUtilityColor(
   utility: TailwindColorUtility,
   theme: TailwindColorTheme,
+  arbitraryColors: Map<string, string | null>,
 ): string | null {
   if (utility.kind === 'arbitrary') {
-    return resolveTailwindColorValueImmediately(utility.value)
+    const cached = arbitraryColors.get(utility.value)
+    if (cached !== undefined) {
+      return cached
+    }
+    const color = resolveTailwindColorValueImmediately(utility.value)
+    arbitraryColors.set(utility.value, color)
+    return color
   }
 
   const name =

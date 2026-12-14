@@ -39,6 +39,9 @@ export async function findCssVars(
   text: string,
   context?: StrategyContext,
 ): Promise<ColorMatch[]> {
+  if (context?.signal?.isCancellationRequested || !/var\s*\(/u.test(text)) {
+    return []
+  }
   const currentDeclarations = collectCssVarDeclarations(text, {
     includeTopLevelDeclarations: true,
     topLevelSelector: ':root',

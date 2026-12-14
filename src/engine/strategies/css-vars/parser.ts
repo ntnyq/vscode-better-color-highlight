@@ -370,6 +370,9 @@ export function collectCssVarDeclarations(
   text: string,
   options: CollectCssVarDeclarationOptions,
 ): CssVarDeclaration[] {
+  if (!text.includes('--')) {
+    return []
+  }
   const declarations: CssVarDeclaration[] = []
   let sourceOrder = options.sourceOrderOffset ?? 0
   const trustedSelectors = new Set(
@@ -428,6 +431,9 @@ export function collectCssVarDeclarations(
     atRuleContext: readonly string[],
   ): void {
     const declarationsInRule = scanCssVarDeclarations(body, bodyStart)
+    if (declarationsInRule.length === 0) {
+      return
+    }
     const selectorItems = splitCssSelectorList(prelude)
 
     for (const declaration of declarationsInRule) {

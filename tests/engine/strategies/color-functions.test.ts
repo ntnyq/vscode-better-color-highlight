@@ -120,6 +120,44 @@ describe(findColorFunctions, () => {
     expect(result).toHaveLength(1)
   })
 
+  it('excludes leading whitespace from the shorthand length limit and recovers after overflow', () => {
+    const value = '255 0 0'.padEnd(256)
+    const valid = `--valid-rgb:\n${' '.repeat(1000)}${value};`
+    const text = `--empty-rgb: ; --long-rgb: ${value} ; ${valid}`
+    expect(findColorFunctions(text)).toStrictEqual([
+      {
+        start: text.indexOf(valid),
+        end: text.length,
+        color: 'rgb(255, 0, 0)',
+        editMode: 'read-only',
+      },
+    ])
+  })
+
+  it('retains valid children of an invalid color and later siblings', () => {
+    const text =
+      'color-mix(in invalid, rgb(255 0 0), hwb(120 0% 0%)); rgb(0 0 255)'
+    expect(
+      findColorFunctions(text).map(({ start, end, color }) => [
+        text.slice(start, end),
+        color,
+      ]),
+    ).toStrictEqual([
+      ['rgb(255 0 0)', 'rgb(255, 0, 0)'],
+      ['hwb(120 0% 0%)', 'rgb(0, 255, 0)'],
+      ['rgb(0 0 255)', 'rgb(0, 0, 255)'],
+    ])
+  })
+
+  it('counts only supported functions toward the nesting limit', () => {
+    const atLimit = `${'rgb(calc('.repeat(31)}rgb(1 2 3)${'))'.repeat(31)}`
+    const text = `${atLimit}; rgb(calc(${atLimit})); rgb(4 5 6)`
+    expect(findColorFunctions(text).map(({ start }) => start)).toStrictEqual([
+      text.indexOf('rgb(1'),
+      text.indexOf('rgb(4'),
+    ])
+  })
+
   it('preserves low numeric RGB shorthand channels as 0-255 values', () => {
     const result = findColorFunctions('--color-rgb: 1 1 1;')
 
