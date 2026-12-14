@@ -23,11 +23,20 @@ separate steps. Choose the version once and validate the final versioned tree.
 
 Unit tests finish before VS Code launches. Correctness checks have no fixed
 wall-clock performance threshold; `pnpm bench` records timing trends separately.
-CI runs the shared desktop activation, highlight, picker, alpha-editing, and
-navigation checks on Ubuntu and Windows with both VS Code 1.150.0 (the minimum)
-and stable. Web and installed-VSIX checks run on Ubuntu stable. Set
-`VSCODE_VERSION=1.150.0` when running `pnpm test:e2e:electron` locally to select
-that desktop host; build first with `pnpm build`.
+
+## VS Code compatibility
+
+Keep `engines.vscode` at `^1.116.0` and pin `@types/vscode` to `1.116.0` so
+type checks use the oldest supported API. Exclude both from routine dependency
+upgrades. Raise the minimum only when a feature requires a newer VS Code API
+or runtime. Document that requirement in the release notes and update the
+extension manifest, test extension, lockfile, CI matrix, compatibility tests,
+and documentation together.
+
+CI runs desktop tests on Ubuntu and Windows with VS Code 1.116.0 and stable.
+Web and installed-VSIX checks run on Ubuntu with stable. To test the minimum
+desktop version locally, run `pnpm build` followed by
+`VSCODE_VERSION=1.116.0 pnpm test:e2e:electron`.
 
 ## Publish the prepared version
 

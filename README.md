@@ -8,6 +8,8 @@
 
 Highlight and preview colors in multiple formats across code, comments, and strings.
 
+Requires VS Code 1.116.0 or later.
+
 ## ⌨️ Commands
 
 <details>

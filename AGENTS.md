@@ -72,7 +72,3 @@ and `fix: avoid highlighting css named-color identifiers`. Keep commits scoped
 and imperative. Pull requests should describe the behavior change, list tests
 run, link related issues, and include screenshots or short recordings when
 decoration rendering changes.
-
-## Agent-Specific Instructions
-
-Run `pnpm typecheck` directly.

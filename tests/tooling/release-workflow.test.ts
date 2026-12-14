@@ -53,6 +53,18 @@ describe('release workflow', () => {
     expect(workflow).not.toContain('npx changelogithub')
   })
 
+  it('pins VS Code types and the test extension to the supported minimum', async () => {
+    const minimum = '1.116.0'
+    const manifest = JSON.parse(await readFile('package.json', 'utf8'))
+    const fixture = JSON.parse(
+      await readFile('tests/fixtures/native-languages/package.json', 'utf8'),
+    )
+
+    expect(manifest.engines.vscode).toBe(`^${minimum}`)
+    expect(manifest.devDependencies['@types/vscode']).toBe(minimum)
+    expect(fixture.engines.vscode).toBe(manifest.engines.vscode)
+  })
+
   it('covers the declared minimum and stable desktop host on Linux and Windows', async () => {
     const manifest = JSON.parse(await readFile('package.json', 'utf8')) as {
       engines: { vscode: string }
