@@ -11,15 +11,42 @@ import {
 import type { ResolvedDesignToken } from './resolver'
 import type { DesignTokenEntry, ParsedDesignTokenDocument } from './types'
 
+/**
+ * Source identity and permissions for following a design token alias.
+ */
 export interface ResolveDesignTokenDefinitionOptions {
+  /**
+   * Path or URI required to construct a definition link and resolve relative
+   * references.
+   */
   readonly filePath?: string
+
+  /**
+   * Allow relative references when the workspace is trusted.
+   * @default false
+   */
   readonly resolveDesignTokensAcrossFiles?: boolean
+
+  /**
+   * Cancellation state passed to external alias traversal.
+   */
   readonly signal?: CancellationSignal
+
+  /**
+   * Whether workspace trust permits external token reads.
+   * @default false
+   */
   readonly workspaceIsTrusted?: boolean
 }
 
 /**
  * Resolve the alias expression at an offset to its final color token.
+ *
+ * @param document - Parsed tokens and their source ranges.
+ * @param offset - UTF-16 offset within the alias expression.
+ * @param options - Source path and access settings for external references.
+ * @returns A local target or null, or a promise when external lookup is
+ *   enabled.
  */
 export function resolveDesignTokenDefinition(
   document: ParsedDesignTokenDocument,

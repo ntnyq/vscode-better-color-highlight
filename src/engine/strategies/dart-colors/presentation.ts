@@ -3,6 +3,9 @@ import { parseDartColorSource, type ParsedDartColorSource } from './parser'
 
 /**
  * Check whether source text is a supported Dart color expression.
+ *
+ * @param text - Complete Dart expression selected for editing.
+ * @returns True for supported constructors and read-only Material names.
  */
 export function isDartColorSource(text: string): boolean {
   return parseDartColorSource(text) !== null
@@ -10,6 +13,11 @@ export function isDartColorSource(text: string): boolean {
 
 /**
  * Format a color using the editable Dart constructor style of the source.
+ *
+ * @param color - Replacement channels for the picker edit.
+ * @param sourceText - Original Dart expression used to select a constructor.
+ * @returns A replacement constructor, or null for Material names and
+ *   unsupported input.
  */
 export function formatDartColor(
   color: RgbaColor,
@@ -25,6 +33,11 @@ export function formatDartColor(
 
 /**
  * Format an alpha adjustment while preserving source floating-point channels.
+ *
+ * @param delta - Signed change in opacity on the 0–1 scale.
+ * @param sourceText - Complete expression to reparse before adjusting opacity.
+ * @returns A constructor with clamped alpha, or null for a read-only or invalid
+ *   source.
  */
 export function formatDartColorWithAlphaDelta(
   delta: number,

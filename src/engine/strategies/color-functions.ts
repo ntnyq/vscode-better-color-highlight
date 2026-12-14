@@ -7,16 +7,30 @@ import {
   scanCssColorFunctions,
 } from './css-color/parser'
 
+/**
+ * Hyprland rgba() syntax with six or eight unprefixed HEX digits.
+ */
 const HYPRLAND_RGBA_HEX_REGEX =
   /(?<hyprlandRgba>rgba\(\s*(?<hex>[a-f\d]{6}(?:[a-f\d]{2})?)\s*\))/giu
 
+/**
+ * Short, semicolon-terminated custom property values to test for bare color
+ * channels.
+ */
 const CSS_VAR_SHORTHAND_REGEX =
   /(?<![-\w])(?<propName>--[\w-]+)\s*:\s*(?<value>[^;{}]{1,256});/giu
 
+/**
+ * Color functions that can supply the missing wrapper around a channel list.
+ */
 type ShorthandSpace = 'hsl' | 'lab' | 'lch' | 'oklab' | 'oklch' | 'rgb'
 
 /**
  * Detect balanced, statically resolvable CSS color functions.
+ *
+ * @param text - Source containing CSS calls, shorthand declarations, or
+ *   Hyprland colors.
+ * @returns Complete color expressions with nested matches removed.
  */
 export function findColorFunctions(text: string): ColorMatch[] {
   const matches: ColorMatch[] = []
@@ -42,6 +56,10 @@ export function findColorFunctions(text: string): ColorMatch[] {
 
 /**
  * Resolve raw shorthand values such as "255 0 0" or "0 100% 50%".
+ *
+ * @param value - Channel list with an optional priority annotation.
+ * @param hint - Property name whose suffix can identify the color space.
+ * @returns A resolved CSS color, or null if the space or channels are invalid.
  */
 export function resolveShorthandColor(
   value: string,
@@ -69,6 +87,10 @@ export function resolveShorthandColor(
 
 /**
  * Parse a CSS custom-property channel shorthand.
+ *
+ * @param value - Component list without its enclosing function.
+ * @param space - Function name used to interpret the components.
+ * @returns Formatted color, or null if the wrapped expression fails to parse.
  */
 export function parseShorthandValue(
   value: string,

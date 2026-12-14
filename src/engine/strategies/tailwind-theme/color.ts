@@ -5,6 +5,10 @@ import { findHexRGBA } from '../hex'
 
 /**
  * Resolve one complete CSS color value using the extension's color parsers.
+ *
+ * @param value - A single theme expression or decoded arbitrary color.
+ * @returns The resolved RGB string, or null if any non-whitespace text remains
+ *   unmatched.
  */
 export function resolveTailwindColorValue(
   value: string,
@@ -14,6 +18,10 @@ export function resolveTailwindColorValue(
 
 /**
  * Synchronous resolver for the static base-palette detector.
+ *
+ * @param value - A complete literal without a utility prefix or opacity
+ *   modifier.
+ * @returns An rgb() or rgba() string, or null for an unsupported expression.
  */
 export function resolveTailwindColorValueImmediately(
   value: string,

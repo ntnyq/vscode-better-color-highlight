@@ -1,21 +1,61 @@
+/**
+ * Unqualified Dart Color constructor names through the opening parenthesis.
+ */
 const DART_COLOR_CONSTRUCTOR_HEAD_REGEX =
   /(?<prefix>^|[^\w.])(?<head>Color(?:\.fromARGB|\.fromRGBO|\.from)?\s*\()/gu
 
+/**
+ * Complete constructor call paired with its matching closing parenthesis.
+ */
 export interface DartColorConstructorRange {
+  /**
+   * Document offset immediately after the closing parenthesis.
+   */
   readonly end: number
+
+  /**
+   * Original constructor name and whitespace through the opening parenthesis.
+   */
   readonly head: string
+
+  /**
+   * Document offset of the opening parenthesis.
+   */
   readonly openParenthesis: number
+
+  /**
+   * Document offset of the first character of Color.
+   */
   readonly start: number
 }
 
+/**
+ * Constructor head awaiting a matching closing parenthesis.
+ */
 interface DartColorConstructorCandidate {
+  /**
+   * Matched text from Color through the opening parenthesis.
+   */
   readonly head: string
+
+  /**
+   * Offset used to associate this candidate with its closing delimiter.
+   */
   readonly openParenthesis: number
+
+  /**
+   * Document offset excluding the preceding token boundary.
+   */
   readonly start: number
 }
 
 /**
  * Find balanced Dart color constructor ranges with one structural scan.
+ *
+ * @param text - Source containing candidate calls, including examples in
+ *   strings or comments.
+ * @returns Matched constructor spans in source order, excluding incomplete
+ *   calls.
  */
 export function findDartColorConstructorRanges(
   text: string,
@@ -110,6 +150,10 @@ function findUnscopedParenthesisEnds(
 
 /**
  * Skip Dart whitespace and comments, including nested block comments.
+ *
+ * @param text - Source containing the trivia.
+ * @param start - Offset at which to start scanning.
+ * @returns The next non-trivia offset, or the text length at end of input.
  */
 export function skipDartTrivia(text: string, start: number): number {
   let index = start
@@ -132,6 +176,9 @@ export function skipDartTrivia(text: string, start: number): number {
 
 /**
  * Remove Dart comments while preserving separation between adjacent tokens.
+ *
+ * @param text - Dart argument text to normalize for literal parsing.
+ * @returns Text with each comment replaced by a single space.
  */
 export function stripDartComments(text: string): string {
   let result = ''

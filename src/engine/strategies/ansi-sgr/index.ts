@@ -2,12 +2,20 @@ import { rgbString } from '../../../shared/color'
 import type { ColorMatch, StrategyContext } from '../../detection'
 import { resolveAnsiSgrColor } from './parser'
 
+/**
+ * SGR sequences with a literal or escaped ESC and up to 128 parameter
+ * characters.
+ */
 const ANSI_SGR_REGEX =
   // oxlint-disable-next-line eslint/no-control-regex -- Actual ESC characters are a supported ANSI introducer.
   /(?:\\(?:x1b|u001b|u\{1b\}|033|e)|\u001B)\[(?<parameters>[\d:;]{1,128})m/giu
 
 /**
  * Detect ANSI SGR color escape sequences in source text.
+ *
+ * @param text - Source containing literal or escaped control sequences.
+ * @param context - Optional overrides for the base terminal palette.
+ * @returns Read-only matches spanning whole sequences that resolve to a color.
  */
 export function findAnsiSgrColors(
   text: string,

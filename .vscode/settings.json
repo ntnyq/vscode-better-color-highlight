@@ -15,6 +15,7 @@
   "cSpell.allowCompoundWords": true,
   "cSpell.words": [
     "AARRGGBB",
+    "androidx",
     "APCA",
     "ARGB",
     "bumpp",
@@ -23,6 +24,7 @@
     "DTCG",
     "esbuild",
     "gainsboro",
+    "hypot",
     "laba",
     "lcha",
     "naumovs",
@@ -47,6 +49,7 @@
     "tsdown",
     "tsgo",
     "unrs",
+    "Unsuffixed",
     "Vitest",
     "vmax",
     "vmin",

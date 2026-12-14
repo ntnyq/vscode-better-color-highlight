@@ -11,6 +11,12 @@ import {
 
 /**
  * Resolve a Tailwind color utility to its final workspace declaration.
+ *
+ * @param text - Current document containing the utility.
+ * @param offset - Document offset inside the utility or its variants.
+ * @param context - Theme sources, palette mode, and workspace permissions.
+ * @returns The final stylesheet declaration, or null for built-in, arbitrary,
+ *   or unresolved colors.
  */
 export async function resolveTailwindColorDefinition(
   text: string,

@@ -1,3 +1,6 @@
+/**
+ * Processing spaces supported by CSS color conversion and interpolation.
+ */
 export type CssColorSpace =
   | 'a98-rgb'
   | 'display-p3'
@@ -15,16 +18,45 @@ export type CssColorSpace =
   | 'xyz-d50'
   | 'xyz-d65'
 
+/**
+ * Three non-alpha coordinates in the order defined by the color space.
+ */
 export type ColorChannels = [number, number, number]
+
+/**
+ * Missing flags for the three coordinates followed by alpha.
+ */
 export type MissingColorComponents = [boolean, boolean, boolean, boolean]
 
+/**
+ * Color coordinates and missing-component metadata retained across conversions.
+ */
 export interface CssColorValue {
+  /**
+   * Opacity on the 0–1 scale, tracked separately from color coordinates.
+   */
   readonly alpha: number
+
+  /**
+   * Numeric coordinates in the units of the current color space.
+   */
   readonly channels: ColorChannels
+
+  /**
+   * Components to carry over from the other color during interpolation.
+   */
   readonly missing: MissingColorComponents
+
+  /**
+   * Coordinate system that determines channel order and units.
+   */
   readonly space: CssColorSpace
 }
 
+/**
+ * Group of analogous channels used to transfer missing values between color
+ * spaces.
+ */
 type ComponentCategory =
   | 'blackness'
   | 'blue'
@@ -37,16 +69,34 @@ type ComponentCategory =
   | 'red'
   | 'whiteness'
 
+/**
+ * Three rows of coefficients for a linear color-space transformation.
+ */
 type Matrix3x3 = [ColorChannels, ColorChannels, ColorChannels]
 
+/**
+ * D50 reference white in XYZ coordinates normalized to a luminance of one.
+ */
 const D50_REFERENCE_WHITE: ColorChannels = [0.964295676, 1, 0.825104603]
+
+/**
+ * Spaces with a circular hue coordinate that requires angular interpolation.
+ */
 const POLAR_SPACES: ReadonlySet<CssColorSpace> = new Set([
   'hsl',
   'hwb',
   'lch',
   'oklch',
 ])
+
+/**
+ * Analogous channel order shared by RGB and XYZ spaces.
+ */
 const RGB_COMPONENTS: readonly ComponentCategory[] = ['red', 'green', 'blue']
+
+/**
+ * Corresponding channel categories in the native order of each color space.
+ */
 const COMPONENT_CATEGORIES: Readonly<
   Record<CssColorSpace, readonly ComponentCategory[]>
 > = {
@@ -69,6 +119,9 @@ const COMPONENT_CATEGORIES: Readonly<
 
 /**
  * Whether a CSS color space uses a cylindrical hue component.
+ *
+ * @param space - Processing space selected for interpolation.
+ * @returns Whether the space has an angular hue component.
  */
 export function isPolarColorSpace(space: CssColorSpace): boolean {
   return POLAR_SPACES.has(space)
@@ -76,6 +129,10 @@ export function isPolarColorSpace(space: CssColorSpace): boolean {
 
 /**
  * Index of a polar color space's hue channel.
+ *
+ * @param space - Coordinate system used by the color.
+ * @returns Zero for HSL and HWB, two for LCH and Oklch, or null for other
+ *   spaces.
  */
 export function getHueChannelIndex(space: CssColorSpace): number | null {
   switch (space) {
@@ -95,6 +152,13 @@ export function getHueChannelIndex(space: CssColorSpace): number | null {
 
 /**
  * Convert a high-precision color value without clipping intermediate channels.
+ *
+ * @param color - Source coordinates and missing-component flags.
+ * @param targetSpace - Processing space for the result.
+ * @param options - Preserve powerless channels when a relative expression may
+ *   restore their effect.
+ * @returns Converted coordinates with alpha and analogous missing channels
+ *   retained.
  */
 export function convertCssColor(
   color: CssColorValue,
@@ -153,7 +217,13 @@ function convertChannels(
 }
 
 /**
- * Create an opaque or translucent color with no missing components.
+ * Create a color in its native space, preserving any missing components.
+ *
+ * @param space - Coordinate system for the supplied channel values.
+ * @param channels - Three coordinates in native space order.
+ * @param alpha - Opacity on the 0–1 scale, defaulting to opaque.
+ * @param missing - Flags for each channel and alpha, all present by default.
+ * @returns A color retaining the supplied channel and flag arrays.
  */
 export function createCssColor(
   space: CssColorSpace,
@@ -166,6 +236,10 @@ export function createCssColor(
 
 /**
  * Normalize a hue to the [0, 360) interval.
+ *
+ * @param value - Hue angle in degrees, possibly negative or spanning multiple
+ *   turns.
+ * @returns The equivalent angle within one positive turn.
  */
 export function normalizeHue(value: number): number {
   return ((value % 360) + 360) % 360

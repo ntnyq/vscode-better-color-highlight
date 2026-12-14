@@ -10,12 +10,25 @@ import {
   MAX_ANDROID_RESOURCE_FILE_SIZE,
 } from './sources'
 
+/**
+ * Literal RGB or alpha-first HEX value that terminates an Android alias chain.
+ */
 const STATIC_ANDROID_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/iu
+
+/**
+ * Maximum declarations visited per lookup, including the final color.
+ */
 const MAX_ALIAS_DEPTH = 64
 
 /**
- * Follow an XML @color/name reference to a unique terminal static declaration.
+ * Follow an XML `@color/name` reference to a unique static declaration.
  * Every alias must be unqualified and unambiguous in the same resource root.
+ *
+ * @param text - Current resource XML snapshot.
+ * @param offset - UTF-16 offset within the reference.
+ * @param context - Resource location, trust state, and read constraints.
+ * @returns A navigation target, or null if a unique static color cannot be
+ *   resolved.
  */
 export async function resolveAndroidColorDefinition(
   text: string,

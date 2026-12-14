@@ -13,13 +13,36 @@ import {
 } from './markup-contexts'
 import type { ResolvedContrastColor, ResolvedContrastPair } from './types'
 
+/**
+ * Candidate Tailwind utilities sharing an attribute and an ordered variant
+ * chain.
+ */
 interface UtilityGroup {
+  /**
+   * Background color candidates competing within this group.
+   */
   readonly backgrounds: TailwindColorUtility[]
+
+  /**
+   * Text color candidates competing within this group.
+   */
   readonly foregrounds: TailwindColorUtility[]
+
+  /**
+   * Background image utilities and resets that affect contrast eligibility.
+   */
   readonly images: TailwindColorUtility[]
+
+  /**
+   * Variant prefixes in source order, empty for unconditional utilities.
+   */
   readonly variants: readonly string[]
 }
 
+/**
+ * Text utility names for alignment, wrapping, and overflow that are excluded
+ * from color lookup.
+ */
 const NON_COLOR_TEXT_VALUES = new Set([
   'balance',
   'center',
@@ -35,6 +58,10 @@ const NON_COLOR_TEXT_VALUES = new Set([
   'wrap',
 ])
 
+/**
+ * Background utility names for positioning, sizing, and other non-color
+ * properties.
+ */
 const NON_COLOR_BACKGROUND_VALUES = new Set([
   'auto',
   'bottom',
@@ -66,11 +93,18 @@ const NON_COLOR_BACKGROUND_VALUES = new Set([
   'top',
 ])
 
+/**
+ * CSS length literals used to distinguish arbitrary sizes from colors.
+ */
 const CSS_LENGTH_REGEX =
   /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:cap|ch|cm|dvb|dvh|dvi|dvw|em|ex|ic|in|lvb|lvh|lvi|lvw|lh|mm|pc|pt|px|q|rem|rlh|svb|svh|svi|svw|vb|vh|vi|vmax|vmin|vw)$/iu
 
 /**
  * Resolve same-attribute Tailwind foreground/background utility pairs.
+ *
+ * @param text - Markup document containing static class attributes.
+ * @param context - Host language, theme configuration, and cancellation state.
+ * @returns Unambiguous pairs from the same attribute and variant chain.
  */
 export async function findTailwindContrastPairs(
   text: string,

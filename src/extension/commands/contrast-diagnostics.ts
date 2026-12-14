@@ -14,10 +14,16 @@ import type { ContrastDiagnosticEntry } from '../../features/contrast/diagnostic
 import type { ResolvedContrastColor } from '../../features/contrast/types'
 import { commands } from '../../meta'
 
+/**
+ * Message shown when a diagnostic action no longer matches its source.
+ */
 const STALE_WARNING = 'These color diagnostics are no longer current.'
 
 /**
  * Open the contrast checker for a validated stored diagnostic pair.
+ *
+ * @param value - Serialized diagnostic location and version to validate before
+ *   comparing colors.
  */
 export async function checkContrastDiagnosticPair(
   value: unknown,
@@ -35,6 +41,9 @@ export async function checkContrastDiagnosticPair(
 
 /**
  * Reveal the requested color from a validated stored contrast diagnostic.
+ *
+ * @param value - Diagnostic lookup key captured when the quick fix was offered.
+ * @param role - Which source expression to select in the editor.
  */
 export async function revealContrastDiagnosticColor(
   value: unknown,
@@ -56,6 +65,9 @@ export async function revealContrastDiagnosticColor(
 
 /**
  * Disable workspace contrast diagnostics after validating the command payload.
+ *
+ * @param value - Current diagnostic key required before changing the workspace
+ *   setting.
  */
 export async function disableContrastDiagnostics(
   value: unknown,

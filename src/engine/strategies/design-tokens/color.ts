@@ -11,6 +11,10 @@ import {
 } from '../../../shared/color/convert'
 import type { DtcgColorComponent, DtcgColorValue } from './types'
 
+/**
+ * DTCG RGB and XYZ spaces whose three components are validated on the 0–1
+ * scale.
+ */
 const RGB_LIKE_SPACES = new Set([
   'srgb',
   'srgb-linear',
@@ -21,6 +25,10 @@ const RGB_LIKE_SPACES = new Set([
   'xyz-d65',
   'xyz-d50',
 ])
+
+/**
+ * Complete RGB fallback accepted when a DTCG component is missing.
+ */
 const SIX_DIGIT_HEX_REGEX = /^#[\da-f]{6}$/iu
 
 /**

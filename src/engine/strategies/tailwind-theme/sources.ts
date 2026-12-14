@@ -19,30 +19,93 @@ import {
   type ParsedTailwindThemeSource,
 } from './parser'
 
+/**
+ * Maximum distinct external source files attempted in a theme scan.
+ */
 const MAX_THEME_FILES = 32
+
+/**
+ * Maximum dependency depth reached from a configured theme source.
+ */
 const MAX_IMPORT_DEPTH = 5
+
+/**
+ * Maximum external stylesheet size in bytes before loading.
+ */
 const MAX_THEME_FILE_SIZE = 512 * 1024
+
+/**
+ * Maximum number of theme source snapshots retained between scans.
+ */
 const MAX_CACHE_SIZE = 256
 
+/**
+ * Cached theme source and its editor and filesystem metadata.
+ */
 interface SourceCacheEntry {
+  /**
+   * Editor version that supplied the text when the file was open.
+   */
   readonly documentVersion?: number
+
+  /**
+   * Identity of the open document, which changes when a file is reopened.
+   */
   readonly documentSession?: number
+
+  /**
+   * File modification timestamp in milliseconds at the last read.
+   */
   readonly mtimeMs: number
+
+  /**
+   * Size in bytes of the file or UTF-8 editor snapshot.
+   */
   readonly size: number
+
+  /**
+   * Source text retained for reuse while the metadata matches.
+   */
   readonly text: string
 }
 
+/**
+ * Traversal state shared across configured stylesheets and their dependencies.
+ */
 interface ThemeLoadState {
+  /**
+   * Document identity, workspace permissions, cancellation, and read limits.
+   */
   readonly context: StrategyContext
+
+  /**
+   * Number of external files claimed for traversal, including failed reads.
+   */
   fileCount: number
+
+  /**
+   * Canonical paths already visited or reserved to prevent repeated traversal.
+   */
   readonly seen: Set<string>
+
+  /**
+   * Parsed sources in cascade order, with dependencies before their importers.
+   */
   readonly sources: ParsedTailwindThemeSource[]
 }
 
+/**
+ * Theme snapshots keyed by canonical workspace path identity.
+ */
 const sourceTextCache = new Map<string, SourceCacheEntry>()
 
 /**
  * Load the current document and configured, trusted Tailwind CSS sources.
+ *
+ * @param text - Current document snapshot, including unsaved changes.
+ * @param context - Source paths, workspace permissions, and cancellation state.
+ * @returns Dependencies before importers and the current document last, or an
+ *   empty list if loading is cancelled.
  */
 export async function loadTailwindThemeSources(
   text: string,

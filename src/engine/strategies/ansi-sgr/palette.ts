@@ -1,7 +1,13 @@
 import type { AnsiPaletteOverrides } from '../../detection'
 
+/**
+ * Red, green, and blue bytes in display order.
+ */
 export type RgbChannels = readonly [number, number, number]
 
+/**
+ * Default RGB bytes for the eight standard and eight bright xterm colors.
+ */
 const XTERM_ANSI_PALETTE: readonly RgbChannels[] = [
   [0, 0, 0],
   [205, 0, 0],
@@ -21,8 +27,14 @@ const XTERM_ANSI_PALETTE: readonly RgbChannels[] = [
   [255, 255, 255],
 ]
 
+/**
+ * Intensity of each step along an axis of the xterm 6×6×6 color cube.
+ */
 const COLOR_CUBE_LEVELS = [0, 95, 135, 175, 215, 255] as const
 
+/**
+ * Configuration keys in xterm palette order for indices 0 through 15.
+ */
 const ANSI_PALETTE_NAMES = [
   'black',
   'red',
@@ -44,6 +56,10 @@ const ANSI_PALETTE_NAMES = [
 
 /**
  * Resolve a conventional xterm 256-color palette index.
+ *
+ * @param index - Zero-based xterm color number.
+ * @param overrides - Optional HEX replacements for the first 16 entries.
+ * @returns RGB bytes, or null for a non-integer or out-of-range index.
  */
 export function resolveAnsiPaletteColor(
   index: number,
@@ -60,6 +76,7 @@ export function resolveAnsiPaletteColor(
     }
     return XTERM_ANSI_PALETTE[index]
   }
+  // Indices 16–231 form a 6×6×6 cube with blue varying fastest.
   if (index < 232) {
     const offset = index - 16
     return [
@@ -69,6 +86,7 @@ export function resolveAnsiPaletteColor(
     ]
   }
 
+  // Indices 232–255 are gray levels from 8 to 238 in steps of 10.
   const level = 8 + (index - 232) * 10
   return [level, level, level]
 }

@@ -11,15 +11,39 @@ import { parseSwiftColor } from '../strategies/swift-colors'
 import { parseUnityColor } from '../strategies/unity-colors'
 import { isAndroidResourceXml } from './source-context'
 
+/**
+ * Whole-value HEX check for an Android XML color selected for editing.
+ */
 const ANDROID_XML_HEX_REGEX = /^#[a-f\d]{3,4}(?:[a-f\d]{2}){0,2}$/iu
+
+/**
+ * Capture the packed ARGB literal inside a Kotlin Compose Color call.
+ */
 const COMPOSE_ARGB_HEX_REGEX = /^Color\(\s*(?<hex>0x[a-f\d]{8})(?:u?l)?\s*\)$/iu
 
+/**
+ * Document context and selected text used to choose a color formatter.
+ */
 interface ResolveColorSourceKindOptions {
+  /**
+   * Path or URI used to distinguish Android resources from other XML.
+   */
   readonly filePath?: string
+
+  /**
+   * VS Code language identifier that selects the candidate parsers.
+   */
   readonly languageId: string
+
+  /**
+   * Exact text of the color expression to reparse before editing.
+   */
   readonly sourceText: string
 }
 
+/**
+ * Source syntax identifiers accepted in color command arguments.
+ */
 const COLOR_SOURCE_KINDS: ReadonlySet<ColorSourceKind> = new Set([
   'android-xml-hex',
   'compose-argb-hex',
@@ -31,6 +55,9 @@ const COLOR_SOURCE_KINDS: ReadonlySet<ColorSourceKind> = new Set([
 
 /**
  * Validate source syntax metadata received from command payloads.
+ *
+ * @param value - Unvalidated command argument.
+ * @returns True for a supported native formatter identifier.
  */
 export function isColorSourceKind(value: unknown): value is ColorSourceKind {
   return (
@@ -41,6 +68,9 @@ export function isColorSourceKind(value: unknown): value is ColorSourceKind {
 
 /**
  * Resolve source-specific presentation behavior from document context.
+ *
+ * @param options - Document language, resource path, and exact matched text.
+ * @returns The native syntax to preserve, or undefined for generic editing.
  */
 export function resolveColorSourceKind({
   filePath,
@@ -81,6 +111,9 @@ export function resolveColorSourceKind({
 
 /**
  * Whether a source syntax serializes alpha before RGB channels.
+ *
+ * @param sourceKind - Syntax recorded by the detector, if any.
+ * @returns Whether HEX presentations should use alpha-first byte order.
  */
 export function isArgbSourceKind(sourceKind?: ColorSourceKind): boolean {
   return (
@@ -93,6 +126,12 @@ export function isArgbSourceKind(sourceKind?: ColorSourceKind): boolean {
 /**
  * Format a resolved color using its original language-specific syntax.
  * Pass the document language to retain Kotlin/Java comment semantics.
+ *
+ * @param color - Replacement channels from the color picker.
+ * @param sourceText - Original expression supplying the formatting style.
+ * @param sourceKind - Syntax identified for this specific range.
+ * @param languageId - Document language used to interpret Android comments.
+ * @returns Replacement expression, or null if the native edit is unsupported.
  */
 export function formatColorForSource(
   color: RgbaColor,
@@ -125,6 +164,12 @@ export function formatColorForSource(
 /**
  * Adjust alpha while preserving the original language-specific syntax.
  * Pass the document language to retain Kotlin/Java comment semantics.
+ *
+ * @param delta - Signed change in opacity on the 0–1 scale.
+ * @param sourceText - Original expression to reparse at native precision.
+ * @param sourceKind - Syntax used to parse and rewrite the expression.
+ * @param languageId - Document language used to interpret Android comments.
+ * @returns Updated expression with clamped alpha, or null if editing fails.
  */
 export function formatColorForSourceWithAlphaDelta(
   delta: number,

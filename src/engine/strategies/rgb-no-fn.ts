@@ -3,14 +3,23 @@ import type { ColorMatch } from '../detection'
 import { createCssMathContextChecker } from './shared/css-math-context'
 
 /**
- * Regex for bare RGB triplets (not wrapped in rgb() function).
- * e.g. "255, 0, 128" or "255 0 128"
- *
- * Separators permit horizontal whitespace or a comma with optional whitespace.
+ * Unsigned channel with at most five characters including the decimal point.
  */
 const RGB_CHANNEL = String.raw`(?=[.\d]{1,5}(?![.\d]))(?:\d+(?:\.\d*)?|\.\d+)`
+
+/**
+ * Comma with optional whitespace on the same line.
+ */
 const COMMA_SEPARATOR = String.raw`[^\S\r\n]*,[^\S\r\n]*`
+
+/**
+ * Whitespace between bare RGB channels that excludes CR and LF.
+ */
 const SPACE_SEPARATOR = String.raw`[^\S\r\n]+`
+
+/**
+ * Match three channels with consistent separators and numeric token boundaries.
+ */
 const RGB_NO_FN_REGEX = new RegExp(
   String.raw`(?<![\w.+-])${RGB_CHANNEL}(?:${COMMA_SEPARATOR}${RGB_CHANNEL}${COMMA_SEPARATOR}|${SPACE_SEPARATOR}${RGB_CHANNEL}${SPACE_SEPARATOR})${RGB_CHANNEL}(?=[;\s<]|$)`,
   'gu',

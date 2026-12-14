@@ -14,41 +14,119 @@ import {
   type MissingColorComponents,
 } from './space'
 
+/**
+ * Direction or arc used to interpolate hue in a polar color space.
+ */
 type HueInterpolationMethod = 'decreasing' | 'increasing' | 'longer' | 'shorter'
 
+/**
+ * Balanced color function awaiting validation of its arguments.
+ */
 interface FunctionCandidate {
+  /**
+   * Offset immediately after the matching closing parenthesis.
+   */
   readonly end: number
+
+  /**
+   * Lowercase function name used to select a parser.
+   */
   readonly name: string
+
+  /**
+   * Complete call in its original spelling, including parentheses.
+   */
   readonly source: string
+
+  /**
+   * Offset of the function name in the scanned text.
+   */
   readonly start: number
 }
 
+/**
+ * One color-mix() input before distributing omitted percentages.
+ */
 interface MixItem {
+  /**
+   * Parsed color with its original space and missing components.
+   */
   readonly color: CssColorValue
+
+  /**
+   * Explicit weight from 0 to 100, omitted when the input shares the remaining
+   * weight.
+   */
   readonly percentage?: number
 }
 
+/**
+ * Color-mix input after assigning omitted weights and normalizing the total.
+ */
 interface WeightedColor {
+  /**
+   * Color to interpolate with the other weighted inputs.
+   */
   readonly color: CssColorValue
+
+  /**
+   * Fraction of the total weight on the 0–1 scale.
+   */
   readonly percentage: number
 }
 
+/**
+ * Numeric channel that distinguishes a missing value from an explicit zero.
+ */
 interface ParsedComponent {
+  /**
+   * Whether the component was specified as none.
+   */
   readonly missing: boolean
+
+  /**
+   * Channel magnitude, with zero as the placeholder for a missing component.
+   */
   readonly value: number
 }
 
+/**
+ * Component with its CSS unit category retained for grammar checks.
+ */
 interface ParsedNumericComponent extends ParsedComponent {
+  /**
+   * Distinguishes a bare number, a percentage, and an angle in degrees.
+   */
   readonly unit: CalculatedComponent['unit']
 }
 
+/**
+ * Signed decimal syntax with an optional exponent, before any CSS unit.
+ */
 const NUMBER_SOURCE = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?`
+
+/**
+ * Recursion limit for nested color expressions and function candidates.
+ */
 const MAX_COLOR_EXPRESSION_DEPTH = 32
+
+/**
+ * Split a complete numeric component into magnitude and optional percentage or
+ * angle unit.
+ */
 const COMPONENT_REGEX = new RegExp(
   `^(?<value>${NUMBER_SOURCE})(?<unit>%|deg|grad|rad|turn)?$`,
   'iu',
 )
+
+/**
+ * Empty keyword lookup for calculations without an origin color.
+ */
 const NO_CHANNEL_KEYWORDS: ReadonlyMap<string, number> = new Map()
+
+/**
+ * Function names recognized by the balanced color expression scanner.
+ */
 const SUPPORTED_COLOR_FUNCTIONS: ReadonlySet<string> = new Set([
   'alpha',
   'color',
@@ -63,6 +141,10 @@ const SUPPORTED_COLOR_FUNCTIONS: ReadonlySet<string> = new Set([
   'rgb',
   'rgba',
 ])
+
+/**
+ * Color spaces accepted for color-mix() interpolation.
+ */
 const PREDEFINED_COLOR_SPACES: ReadonlySet<CssColorSpace> = new Set([
   'a98-rgb',
   'display-p3',
@@ -80,6 +162,10 @@ const PREDEFINED_COLOR_SPACES: ReadonlySet<CssColorSpace> = new Set([
   'xyz-d50',
   'xyz-d65',
 ])
+
+/**
+ * RGB and XYZ spaces supported by the CSS color() function.
+ */
 const COLOR_FUNCTION_SPACES: ReadonlySet<CssColorSpace> = new Set([
   'a98-rgb',
   'display-p3',
@@ -94,6 +180,10 @@ const COLOR_FUNCTION_SPACES: ReadonlySet<CssColorSpace> = new Set([
 
 /**
  * Scan complete, balanced CSS color function ranges.
+ *
+ * @param text - Source to scan for supported function names.
+ * @returns Balanced candidates, including nested calls, before validating their
+ *   arguments.
  */
 export function scanCssColorFunctions(text: string): FunctionCandidate[] {
   const candidates: FunctionCandidate[] = []
@@ -161,6 +251,11 @@ function getFunctionHead(
 
 /**
  * Parse one complete static CSS color expression.
+ *
+ * @param source - A single color literal or function with optional outer
+ *   whitespace.
+ * @returns The original color coordinates, or null for invalid input or a
+ *   non-finite sRGB preview.
  */
 export function parseCssColorExpression(source: string): CssColorValue | null {
   const color = parseCssColorExpressionAtDepth(source, 0)
@@ -244,6 +339,10 @@ function parseCssColorExpressionAtDepth(
 
 /**
  * Parse one complete hwb() expression.
+ *
+ * @param source - Entire function call including its name and parentheses.
+ * @returns Parsed HWB coordinates, or null for another function or invalid
+ *   syntax.
  */
 export function parseHwbColor(source: string): CssColorValue | null {
   const envelope = parseFunctionEnvelope(source.trim())
@@ -252,6 +351,9 @@ export function parseHwbColor(source: string): CssColorValue | null {
 
 /**
  * Format a parsed color for the extension's decoration contract.
+ *
+ * @param color - Parsed coordinates and missing-component flags.
+ * @returns An sRGB preview string with missing channels represented by zero.
  */
 export function formatCssColor(color: CssColorValue): string {
   const srgb = convertCssColor(color, 'srgb')

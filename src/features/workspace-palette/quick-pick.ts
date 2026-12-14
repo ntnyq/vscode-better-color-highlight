@@ -20,28 +20,61 @@ import type {
   WorkspacePaletteResult,
 } from './types'
 
+/**
+ * Copy the group's HEX value while leaving the palette open.
+ */
 const copyButton: QuickInputButton = {
   iconPath: new ThemeIcon('copy'),
   tooltip: 'Copy HEX',
 }
+
+/**
+ * Start a contrast comparison with the selected palette color.
+ */
 const contrastButton: QuickInputButton = {
   iconPath: new ThemeIcon('symbol-color'),
   tooltip: 'Check contrast',
 }
 
+/**
+ * Quick pick row representing all occurrences of one resolved color.
+ */
 interface PaletteItem extends QuickPickItem {
+  /**
+   * Color formats and source locations used by row actions.
+   */
   readonly group: WorkspaceColorGroup
 }
 
+/**
+ * Row for navigating to a source occurrence or copying a formatted color.
+ */
 interface OccurrenceItem extends QuickPickItem {
+  /**
+   * Source location to validate and reveal when a navigation row is selected.
+   */
   readonly occurrence?: WorkspaceColorOccurrence
+
+  /**
+   * Clipboard text supplied by a copy row.
+   */
   readonly value?: string
 }
 
+/**
+ * Palette entry offered for one role in a contrast comparison.
+ */
 interface ColorItem extends QuickPickItem {
+  /**
+   * Color passed to the comparison when this row is accepted.
+   */
   readonly selection: ContrastColorSelection
 }
 
+/**
+ * User action that closes a quick pick, including navigation and row buttons.
+ * @template T - Item type retained for selections and button actions.
+ */
 type PickOutcome<T> =
   | { readonly kind: 'accept'; readonly item: T }
   | { readonly kind: 'back' }
@@ -52,11 +85,39 @@ type PickOutcome<T> =
       readonly item: T
     }
 
+/**
+ * Content and event handling for one step of the palette quick pick.
+ * @template T - Row type shared by the picker and its item-button handler.
+ */
 interface PickOptions<T extends QuickPickItem> {
+  /**
+   * Title bar actions such as returning to the previous step.
+   * @default []
+   */
   readonly buttons?: readonly QuickInputButton[]
+
+  /**
+   * Rows displayed in the order supplied by the caller.
+   */
   readonly items: readonly T[]
+
+  /**
+   * Prompt shown while the filter input is empty.
+   */
   readonly placeholder?: string
+
+  /**
+   * Heading for the current selection step.
+   */
   readonly title: string
+
+  /**
+   * Handle a row action before closing the picker. Return false to keep the
+   * picker open or true to finish with the button outcome.
+   *
+   * @param item - Row on which the action was triggered.
+   * @param button - Button selected on that row.
+   */
   readonly onItemButton?: (
     item: T,
     button: QuickInputButton,
@@ -65,6 +126,10 @@ interface PickOptions<T extends QuickPickItem> {
 
 /**
  * Show the ephemeral workspace palette until the user navigates or cancels.
+ *
+ * @param palette - Grouped matches and scan statistics displayed in the picker.
+ * @param onContrast - Open a comparison using the chosen color and the current
+ *   palette.
  */
 export async function showWorkspacePaletteQuickPick(
   palette: WorkspacePaletteResult,
@@ -130,6 +195,11 @@ export async function selectContrastRole(): Promise<
 
 /**
  * Select one color group for a contrast role.
+ *
+ * @param palette - Scan results to reuse for this selection.
+ * @param role - Color role displayed in the prompt.
+ * @param allowBack - Whether to offer navigation to the preceding step.
+ * @returns The selected color, 'back' for navigation, or null on cancellation.
  */
 export async function selectContrastColor(
   palette: WorkspacePaletteResult,
@@ -157,6 +227,10 @@ export async function selectContrastColor(
   return outcome.item.selection
 }
 
+/**
+ * Next comparison step requested from the results, including replacing either
+ * color or starting over.
+ */
 export type ContrastResultAction =
   | 'background'
   | 'cancel'
@@ -165,6 +239,12 @@ export type ContrastResultAction =
 
 /**
  * Display one WCAG comparison and return the requested next action.
+ *
+ * @param background - Color behind the text, opaque for a determinate result.
+ * @param foreground - Text color to composite over the background.
+ * @param canChangeSelection - Offer replacement and retry actions when a
+ *   palette is available.
+ * @returns The next requested comparison step, or 'cancel' when dismissed.
  */
 export async function showContrastResult(
   background: ContrastColorSelection,

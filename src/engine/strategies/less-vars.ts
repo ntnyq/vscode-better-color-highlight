@@ -7,20 +7,50 @@ import type {
   VariableUsage,
 } from './shared/variable-definition'
 
+/**
+ * Lexical Less scope populated before evaluating variable references.
+ */
 interface LessScope {
+  /**
+   * Enclosing block searched when this scope has no matching definition.
+   */
   readonly parent?: LessScope
+
+  /**
+   * Last assignment to each name, visible even to earlier references.
+   */
   readonly definitions: Map<string, RangedVariableDefinition>
 }
 
+/**
+ * Less reference and the lexical scope where lookup begins.
+ */
 interface ScopedLessUsage extends VariableUsage {
+  /**
+   * Innermost block containing this reference.
+   */
   readonly scope: LessScope
 }
 
+/**
+ * Color and terminal declaration reached through a Less alias chain.
+ */
 interface ResolvedLessVariable {
+  /**
+   * Resolved CSS color string used for highlighting.
+   */
   readonly color: string
+
+  /**
+   * Final color-valued binding used for navigation.
+   */
   readonly definition: RangedVariableDefinition
 }
 
+/**
+ * Scan Less variables and delimiters while consuming comments and strings as
+ * whole tokens.
+ */
 const LESS_TOKEN_REGEX =
   /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|@(?<name>[-\w]+)|[{}();[\]]/gu
 
@@ -81,6 +111,7 @@ function collectLessVarUsages(
       continue
     }
     if (source === '{' && expressionDepth === 0) {
+      // Bound the parent chain searched for each variable in deeply nested Less.
       if (++scopeDepth > 256) {
         return []
       }
@@ -178,6 +209,11 @@ function createLessVarResolver(context?: Partial<StrategyContext>) {
 
 /**
  * Resolve a LESS reference to its color definition through scoped aliases.
+ *
+ * @param text - Less source containing the reference and its lexical scopes.
+ * @param offset - Document offset within the variable reference.
+ * @param context - Source identity and literal parsing settings.
+ * @returns The terminal color declaration, or null if lookup fails.
  */
 export async function resolveLessVarDefinition(
   text: string,
@@ -196,6 +232,10 @@ export async function resolveLessVarDefinition(
 
 /**
  * Detect Less variable colors using the nearest scope's final assignments.
+ *
+ * @param text - Less document containing the declarations and their usages.
+ * @param context - Parsing settings and optional cancellation signal.
+ * @returns Color-valued references, or an empty list on cancellation.
  */
 export async function findLessVars(
   text: string,

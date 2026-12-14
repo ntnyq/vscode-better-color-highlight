@@ -20,6 +20,9 @@ import {
 
 /**
  * Register optional hover details for detected colors.
+ *
+ * @param dependencyRevision - Reactive revision used to invalidate cached
+ *   matches after dependency changes.
  */
 export function useColorHover(
   dependencyRevision: Readonly<Ref<number>> = ref(0),
@@ -119,6 +122,14 @@ export function useColorHover(
   })
 }
 
+/**
+ * Use editor resource links without adding commands to the hover allowlist.
+ * Other document providers still show a plain filename and line number.
+ *
+ * @param location - One-based declaration coordinates and source path.
+ * @returns A Markdown-safe editor link, or undefined for an unsupported URI
+ *   scheme.
+ */
 function buildDefinitionLink({
   filePath,
   line,

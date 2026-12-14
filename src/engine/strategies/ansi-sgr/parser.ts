@@ -2,16 +2,37 @@ import type { AnsiPaletteOverrides } from '../../detection'
 import { resolveAnsiPaletteColor } from './palette'
 import type { RgbChannels } from './palette'
 
+/**
+ * Terminal color channel affected by an SGR operation.
+ */
 type ColorRole = 'background' | 'foreground'
 
+/**
+ * One decoded color change in a list of SGR parameters.
+ */
 interface ColorOperation {
+  /**
+   * Resolved RGB bytes after applying any palette override.
+   */
   readonly color: RgbChannels
+
+  /**
+   * Semicolon-delimited fields to advance past, including the operation code.
+   */
   readonly consumedParameterCount: number
+
+  /**
+   * Whether this change sets the foreground or background.
+   */
   readonly role: ColorRole
 }
 
 /**
  * Resolve the preview color represented by one SGR parameter list.
+ *
+ * @param parameters - Text between the opening bracket and the final m.
+ * @param palette - Optional overrides for the base ANSI colors.
+ * @returns The active background, then foreground, or null if both are unset.
  */
 export function resolveAnsiSgrColor(
   parameters: string,
@@ -58,6 +79,7 @@ export function resolveAnsiSgrColor(
       palette,
     )
     if (!operation) {
+      // Skip the entire malformed color so its channels cannot become SGR codes.
       index += getExtendedParameterCount(parameterValues, index) - 1
       continue
     }
@@ -191,6 +213,7 @@ function resolveBasicColor(
   if (value >= 40 && value <= 47) {
     return { paletteIndex: value - 40, role: 'background' }
   }
+  // Bright foregrounds start at 90 and backgrounds at 100, both at index 8.
   if (value >= 90 && value <= 97) {
     return { paletteIndex: value - 82, role: 'foreground' }
   }

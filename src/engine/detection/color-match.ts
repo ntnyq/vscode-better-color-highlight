@@ -6,6 +6,9 @@ import type { ColorMatch, ColorMatchGroup } from './'
  * Matches are returned in source order. Exact duplicates keep the first input
  * match, while partially crossing ranges are retained because neither fully
  * describes the other.
+ *
+ * @param matches - Combined detector output in precedence order.
+ * @returns Source-ordered matches with duplicate and contained ranges removed.
  */
 export function arbitrateColorMatches(
   matches: readonly ColorMatch[],
@@ -33,22 +36,38 @@ export function arbitrateColorMatches(
   return accepted
 }
 
+/**
+ * Independent limits on decoration types and highlighted ranges.
+ */
 export interface ColorMatchGroupLimits {
-  /** Maximum number of unique colors to retain. */
+  /**
+   * Maximum number of unique colors to retain.
+   */
   readonly maxColorCount: number
 
-  /** Maximum total number of matches to retain. */
+  /**
+   * Maximum total number of matches to retain.
+   */
   readonly maxMatchCount: number
 }
 
+/**
+ * Matches retained for decoration after applying both limits.
+ */
 export interface LimitedColorMatchGroup {
-  /** Retained matches grouped by resolved color. */
+  /**
+   * Retained matches grouped by resolved color.
+   */
   readonly groups: ColorMatchGroup
 
-  /** Number of retained matches across all groups. */
+  /**
+   * Number of retained matches across all groups.
+   */
   readonly matchCount: number
 
-  /** Whether one or more input matches were omitted. */
+  /**
+   * Whether one or more input matches were omitted.
+   */
   readonly truncated: boolean
 }
 

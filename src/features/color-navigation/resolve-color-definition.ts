@@ -14,11 +14,24 @@ import { resolveTailwindColorDefinition } from '../../engine/strategies/tailwind
 import { logger } from '../../shared/logger'
 import { createWorkspaceReadBudget } from '../../shared/workspace/read-budget'
 
+/**
+ * Selectors eligible for external CSS definitions when no list is supplied.
+ */
 const DEFAULT_TRUSTED_CSS_VAR_SELECTORS = [':root', 'html', 'body', ':host']
+
+/**
+ * Maximum distinct dependency paths claimed for one CSS definition lookup.
+ */
 const MAX_CSS_DEFINITION_SOURCE_READS = 64
 
 /**
  * Resolve a color-variable reference using the current language strategy.
+ *
+ * @param text - Current document snapshot used to locate the reference.
+ * @param offset - UTF-16 offset of the navigation request.
+ * @param context - Language, path, and permissions for resolving dependencies.
+ * @returns Source ranges for a resolved definition, or null if none is
+ *   available.
  */
 export async function resolveColorDefinition(
   text: string,

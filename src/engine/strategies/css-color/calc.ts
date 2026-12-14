@@ -1,10 +1,28 @@
+/**
+ * Numeric result of a CSS math expression before channel-specific scaling.
+ */
 export interface CalculatedComponent {
+  /**
+   * Magnitude with angles converted to degrees and percentages expressed on the
+   * 0–100 scale.
+   */
   readonly value: number
+
+  /**
+   * Dimension used to validate operations and interpret the final channel.
+   */
   readonly unit: 'number' | 'percentage' | 'angle'
 }
 
+/**
+ * Direction used by CSS round() when selecting a multiple of the step.
+ */
 type ColorRoundingStrategy = 'nearest' | 'up' | 'down' | 'to-zero'
 
+/**
+ * Trigonometric, exponential, and related CSS functions accepted in color
+ * calculations.
+ */
 const SCIENTIFIC_FUNCTIONS = [
   'sin',
   'cos',
@@ -20,8 +38,18 @@ const SCIENTIFIC_FUNCTIONS = [
   'exp',
 ] as const
 
+/**
+ * Function name supported by the scientific expression evaluator.
+ */
 type ColorScientificFunction = (typeof SCIENTIFIC_FUNCTIONS)[number]
 
+/**
+ * Check whether a parsed function name selects a supported scientific
+ * operation.
+ *
+ * @param name - Function token from the expression parser.
+ * @returns True for a recognized name in the scientific function list.
+ */
 function isScientificFunction(
   name: string | undefined,
 ): name is ColorScientificFunction {
@@ -30,12 +58,19 @@ function isScientificFunction(
 
 /**
  * Evaluate bounded arithmetic with typed values, without executing source code.
- * Unsupported functions, inconsistent units, and non-finite values are rejected.
+ * Unsupported functions, inconsistent units, and non-finite values are
+ * rejected.
+ *
+ * @param source - A single CSS channel expression or literal.
+ * @param channels - Origin color keywords mapped to their numeric values.
+ * @returns A finite result with its unit, or null for invalid or over-limit
+ *   input.
  */
 export function evaluateColorCalc(
   source: string,
   channels: ReadonlyMap<string, number>,
 ): CalculatedComponent | null {
+  // Limit UTF-16 input length before allocating the token array.
   if (source.length > 4096) {
     return null
   }
@@ -55,11 +90,13 @@ export function evaluateColorCalc(
     ),
   ]
   const tokens = tokenMatches.map(match => match[0])
+  // Dense expressions can contain many operations even within the text limit.
   if (tokens.length > 256) {
     return null
   }
   let index = 0
   function atom(depth: number): CalculatedComponent | null {
+    // Bound recursive descent through nested functions and parentheses.
     if (depth > 32) {
       return null
     }

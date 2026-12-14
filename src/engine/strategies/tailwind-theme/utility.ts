@@ -1,3 +1,7 @@
+/**
+ * Supported utility prefixes, with more specific forms before their shorter
+ * matches.
+ */
 const COLOR_UTILITY_PREFIXES = [
   'inset-shadow',
   'drop-shadow',
@@ -30,29 +34,95 @@ const COLOR_UTILITY_PREFIXES = [
   'to',
 ] as const
 
+/**
+ * Unescaped delimiters that end a utility even inside square brackets.
+ */
 const HARD_TOKEN_BOUNDARY_REGEX = /[\s"'`{}]/u
+
+/**
+ * Punctuation that ends a utility only outside square brackets.
+ */
 const OUTER_TOKEN_BOUNDARY_REGEX = /[<>=;,]/u
+
+/**
+ * Separators skipped before a potential class token or CSS selector.
+ */
 const START_BOUNDARY_REGEX = /[\s"'`<>{}=;,.#]/u
+
+/**
+ * Decimal digit used to distinguish an opacity fraction from a new class
+ * selector.
+ */
 const DIGIT_REGEX = /\d/u
+
+/**
+ * Unwrapped palette key beginning with an ASCII letter.
+ */
 const NAMED_VALUE_REGEX = /^[a-z][\w-]*$/iu
+
+/**
+ * Variable identifier accepted inside a parenthesized utility value.
+ */
 const CUSTOM_PROPERTY_REGEX = /^--[\w-]+$/u
 
+/**
+ * Value syntax used to choose between theme lookup and literal color parsing.
+ */
 export type TailwindColorUtilityKind = 'arbitrary' | 'named' | 'property'
 
-/** One structurally valid Tailwind color utility and its complete token range. */
+/**
+ * One structurally valid Tailwind color utility and its complete token range.
+ */
 export interface TailwindColorUtility {
+  /**
+   * Exclusive document offset after the utility and any opacity modifier.
+   */
   readonly end: number
+
+  /**
+   * Whether the color is a named value, arbitrary expression, or custom
+   * property.
+   */
   readonly kind: TailwindColorUtilityKind
+
+  /**
+   * Whether the utility body carries a leading or trailing exclamation mark.
+   * @default false
+   */
   readonly important?: boolean
+
+  /**
+   * Modifier after the slash, retaining brackets or parentheses when present.
+   */
   readonly opacity?: string
+
+  /**
+   * Utility family without the separating hyphen, such as text or ring-offset.
+   */
   readonly prefix: (typeof COLOR_UTILITY_PREFIXES)[number]
+
+  /**
+   * Document offset of the first variant or the utility itself.
+   */
   readonly start: number
+
+  /**
+   * Palette key, decoded arbitrary color, or unwrapped custom property name.
+   */
   readonly value: string
+
+  /**
+   * Ordered variant prefixes without the separating colons.
+   */
   readonly variants: readonly string[]
 }
 
 /**
  * Find complete Tailwind color utility tokens in one bounded forward scan.
+ *
+ * @param text - Source containing class tokens or CSS selectors.
+ * @returns Parsed candidates with document offsets, before theme or opacity
+ *   resolution.
  */
 export function findTailwindColorUtilities(
   text: string,

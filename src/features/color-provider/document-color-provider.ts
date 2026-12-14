@@ -28,12 +28,19 @@ import type { ColorPresentationFormat } from '../../shared/color/presentation'
 import { readObjectConfigValue } from '../../shared/config-value'
 import { logger } from '../../shared/logger'
 
+/**
+ * Display order of generic color replacements in the native picker.
+ */
 const PRESENTATION_FORMATS: readonly ColorPresentationFormat[] = [
   'hex',
   'rgb',
   'hsl',
   'oklch',
 ]
+
+/**
+ * Upper bound on native color entries returned for one document.
+ */
 const MAX_DOCUMENT_COLOR_COUNT = 10_000
 
 /**

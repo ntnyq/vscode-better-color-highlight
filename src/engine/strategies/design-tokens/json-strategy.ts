@@ -12,7 +12,7 @@ import { resolveLocalDesignTokenColors } from './resolver'
  *
  * @param text - The JSON or JSONC text to scan
  * @param context - Optional strategy context
- * @returns Array of color matches found in design token string values
+ * @returns Local string and structured color matches enabled by the mode
  */
 export function findJsonDesignTokens(
   text: string,
@@ -20,22 +20,39 @@ export function findJsonDesignTokens(
     readonly resolveDesignTokensAcrossFiles?: false
   },
 ): ColorMatch[]
+
 /**
  * Detect JSON token colors with optional trusted external reference resolution.
+ *
+ * @param text - JSON or JSONC source with potential external aliases.
+ * @param context - Cross-file settings, document path, and workspace trust.
+ * @returns Local results or a promise when trusted external lookup is used.
  */
 export function findJsonDesignTokens(
   text: string,
   context: StrategyContext & { readonly resolveDesignTokensAcrossFiles: true },
 ): ColorMatch[] | Promise<ColorMatch[]>
+
 /**
  * Detect JSON token colors according to the document's matching mode.
+ *
+ * @param text - JSON or JSONC document to scan.
+ * @param context - Detection policy and optional dependency settings.
+ * @returns Matches for enabled token forms, or an empty list when detection is
+ *   off.
  */
 export function findJsonDesignTokens(
   text: string,
   context?: StrategyContext,
 ): ColorMatch[] | Promise<ColorMatch[]>
+
 /**
  * Collect JSON string and structured token colors, resolving enabled aliases.
+ *
+ * @param text - Original document text used for source ranges.
+ * @param context - Matching mode, reference tracing, and external read
+ *   permissions.
+ * @returns Deduplicated string and structured color matches.
  */
 export function findJsonDesignTokens(
   text: string,
@@ -134,10 +151,28 @@ function getExternalFilePath(context?: StrategyContext): string | null {
     : null
 }
 
+/**
+ * Decoded JSON string with the raw spelling needed for source offsets.
+ */
 interface JsonStringToken {
+  /**
+   * String value after processing JSON escapes.
+   */
   readonly content: string
+
+  /**
+   * Document offset immediately after the opening quote.
+   */
   readonly contentStart: number
+
+  /**
+   * Offset of the closing quote, exclusive of the string content.
+   */
   readonly end: number
+
+  /**
+   * Text between the quotes with escape sequences preserved.
+   */
   readonly raw: string
 }
 

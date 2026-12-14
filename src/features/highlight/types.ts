@@ -1,12 +1,16 @@
 import type { CancellationSignal } from '../../engine/detection/types'
 import type { NestedScopedConfigs } from '../../meta'
 
-/** Disposable value produced by a reactive extension composable. */
+/**
+ * Disposable value produced by a reactive extension composable.
+ */
 export type Disposable<T> = T & {
   dispose: () => void
 }
 
-/** Supported decoration marker styles. */
+/**
+ * Supported decoration marker styles.
+ */
 export type MarkerType =
   | 'background'
   | 'outline'
@@ -49,10 +53,14 @@ export type HighlightRunConfig = Pick<
  * Options used when running color detection strategies.
  */
 export interface StrategyRunOptions {
-  /** Optional concrete RGB overrides for ANSI palette indexes 0-15. */
+  /**
+   * Optional concrete RGB overrides for ANSI palette indexes 0-15.
+   */
   readonly ansiPalette: HighlightRunConfig['ansiPalette']
 
-  /** Cancellation state for a superseded editor scan. */
+  /**
+   * Cancellation state for a superseded editor scan.
+   */
   readonly signal: CancellationSignal
 
   /**
@@ -75,10 +83,14 @@ export interface StrategyRunOptions {
    */
   readonly namedColorMatchMode: HighlightRunConfig['namedColorMatchMode']
 
-  /** Tailwind palette compatibility mode. */
+  /**
+   * Tailwind palette compatibility mode.
+   */
   readonly tailwindColorMode: HighlightRunConfig['tailwindColorMode']
 
-  /** Configured Tailwind CSS theme source paths. */
+  /**
+   * Configured Tailwind CSS theme source paths.
+   */
   readonly tailwindStylesheetPaths: HighlightRunConfig['tailwindStylesheetPaths']
 
   /**
@@ -111,7 +123,9 @@ export interface StrategyRunOptions {
    */
   readonly designTokenJsonMode: HighlightRunConfig['designTokenJsonMode']
 
-  /** Whether relative design-token references may be resolved across files. */
+  /**
+   * Whether relative design-token references may be resolved across files.
+   */
   readonly resolveDesignTokensAcrossFiles: HighlightRunConfig['resolveDesignTokensAcrossFiles']
 
   /**

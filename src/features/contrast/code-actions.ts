@@ -14,17 +14,43 @@ import {
 } from './diagnostics'
 import type { ContrastDiagnosticStore } from './diagnostics'
 
+/**
+ * Serializable lookup key passed from a contrast quick fix to its command.
+ */
 export interface ContrastDiagnosticCommandPayload {
+  /**
+   * Foreground diagnostic range in zero-based VS Code line and character
+   * coordinates.
+   */
   readonly range: {
+    /**
+     * Exclusive end of the diagnostic in the captured document version.
+     */
     readonly end: { readonly character: number; readonly line: number }
+
+    /**
+     * Position of the first character of the foreground expression.
+     */
     readonly start: { readonly character: number; readonly line: number }
   }
+
+  /**
+   * URI of the document that owns the diagnostic.
+   */
   readonly uri: string
+
+  /**
+   * Document version used to reject stale quick fixes.
+   */
   readonly version: number
 }
 
 /**
  * Create Quick Fixes for exact, current diagnostics owned by this extension.
+ *
+ * @param store - Source pairs indexed by document version and exact diagnostic
+ *   range.
+ * @returns A provider that offers commands only for matching contrast warnings.
  */
 export function createContrastCodeActionProvider(
   store: ContrastDiagnosticStore,

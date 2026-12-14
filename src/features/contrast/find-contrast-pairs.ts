@@ -3,10 +3,19 @@ import { findCssContrastPairs } from './css-pairs'
 import { findTailwindContrastPairs } from './tailwind-pairs'
 import type { ResolvedContrastPair } from './types'
 
+/**
+ * Maximum document length in UTF-16 code units accepted for contrast analysis.
+ */
 const MAX_SOURCE_LENGTH = 512 * 1024
 
 /**
  * Find deterministic same-context foreground/background color pairs.
+ *
+ * @param text - Complete source snapshot for both CSS and utility detection.
+ * @param context - Document language, resolution settings, and cancellation
+ *   state.
+ * @returns Unique pairs in source order, or an empty list if cancelled or over
+ *   the length limit.
  */
 export async function findContrastPairs(
   text: string,

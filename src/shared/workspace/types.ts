@@ -2,7 +2,15 @@
  * A provider's directory entry without following symbolic links.
  */
 export interface WorkspaceDirectoryEntry {
+  /**
+   * Child name relative to the directory being listed.
+   */
   readonly name: string
+
+  /**
+   * Entry type reported by the provider, with symbolic links treated as
+   * unknown.
+   */
   readonly kind: 'file' | 'directory' | 'unknown'
 }
 

@@ -1,3 +1,6 @@
+/**
+ * Shade suffixes in the same order as the HEX entries of each v3 color family.
+ */
 const SHADES = [
   '50',
   '100',
@@ -12,8 +15,13 @@ const SHADES = [
   '950',
 ] as const
 
-/** Static Tailwind CSS v3 default palette retained for compatibility. */
+/**
+ * Static Tailwind CSS v3 default palette retained for compatibility.
+ */
 const V3_COLOR_SCALES = {
+  /**
+   * HEX values for slate-50 through slate-950 in shade order.
+   */
   slate: [
     '#f8fafc',
     '#f1f5f9',
@@ -27,6 +35,10 @@ const V3_COLOR_SCALES = {
     '#0f172a',
     '#020617',
   ],
+
+  /**
+   * HEX values for gray-50 through gray-950 in shade order.
+   */
   gray: [
     '#f9fafb',
     '#f3f4f6',
@@ -40,6 +52,10 @@ const V3_COLOR_SCALES = {
     '#111827',
     '#030712',
   ],
+
+  /**
+   * HEX values for zinc-50 through zinc-950 in shade order.
+   */
   zinc: [
     '#fafafa',
     '#f4f4f5',
@@ -53,6 +69,10 @@ const V3_COLOR_SCALES = {
     '#18181b',
     '#09090b',
   ],
+
+  /**
+   * HEX values for neutral-50 through neutral-950 in shade order.
+   */
   neutral: [
     '#fafafa',
     '#f5f5f5',
@@ -66,6 +86,10 @@ const V3_COLOR_SCALES = {
     '#171717',
     '#0a0a0a',
   ],
+
+  /**
+   * HEX values for stone-50 through stone-950 in shade order.
+   */
   stone: [
     '#fafaf9',
     '#f5f5f4',
@@ -79,6 +103,10 @@ const V3_COLOR_SCALES = {
     '#1c1917',
     '#0c0a09',
   ],
+
+  /**
+   * HEX values for red-50 through red-950 in shade order.
+   */
   red: [
     '#fef2f2',
     '#fee2e2',
@@ -92,6 +120,10 @@ const V3_COLOR_SCALES = {
     '#7f1d1d',
     '#450a0a',
   ],
+
+  /**
+   * HEX values for orange-50 through orange-950 in shade order.
+   */
   orange: [
     '#fff7ed',
     '#ffedd5',
@@ -105,6 +137,10 @@ const V3_COLOR_SCALES = {
     '#7c2d12',
     '#431407',
   ],
+
+  /**
+   * HEX values for amber-50 through amber-950 in shade order.
+   */
   amber: [
     '#fffbeb',
     '#fef3c7',
@@ -118,6 +154,10 @@ const V3_COLOR_SCALES = {
     '#78350f',
     '#451a03',
   ],
+
+  /**
+   * HEX values for yellow-50 through yellow-950 in shade order.
+   */
   yellow: [
     '#fefce8',
     '#fef9c3',
@@ -131,6 +171,10 @@ const V3_COLOR_SCALES = {
     '#713f12',
     '#422006',
   ],
+
+  /**
+   * HEX values for lime-50 through lime-950 in shade order.
+   */
   lime: [
     '#f7fee7',
     '#ecfccb',
@@ -144,6 +188,10 @@ const V3_COLOR_SCALES = {
     '#365314',
     '#1a2e05',
   ],
+
+  /**
+   * HEX values for green-50 through green-950 in shade order.
+   */
   green: [
     '#f0fdf4',
     '#dcfce7',
@@ -157,6 +205,10 @@ const V3_COLOR_SCALES = {
     '#14532d',
     '#052e16',
   ],
+
+  /**
+   * HEX values for emerald-50 through emerald-950 in shade order.
+   */
   emerald: [
     '#ecfdf5',
     '#d1fae5',
@@ -170,6 +222,10 @@ const V3_COLOR_SCALES = {
     '#064e3b',
     '#022c22',
   ],
+
+  /**
+   * HEX values for teal-50 through teal-950 in shade order.
+   */
   teal: [
     '#f0fdfa',
     '#ccfbf1',
@@ -183,6 +239,10 @@ const V3_COLOR_SCALES = {
     '#134e4a',
     '#042f2e',
   ],
+
+  /**
+   * HEX values for cyan-50 through cyan-950 in shade order.
+   */
   cyan: [
     '#ecfeff',
     '#cffafe',
@@ -196,6 +256,10 @@ const V3_COLOR_SCALES = {
     '#164e63',
     '#083344',
   ],
+
+  /**
+   * HEX values for sky-50 through sky-950 in shade order.
+   */
   sky: [
     '#f0f9ff',
     '#e0f2fe',
@@ -209,6 +273,10 @@ const V3_COLOR_SCALES = {
     '#0c4a6e',
     '#082f49',
   ],
+
+  /**
+   * HEX values for blue-50 through blue-950 in shade order.
+   */
   blue: [
     '#eff6ff',
     '#dbeafe',
@@ -222,6 +290,10 @@ const V3_COLOR_SCALES = {
     '#1e3a8a',
     '#172554',
   ],
+
+  /**
+   * HEX values for indigo-50 through indigo-950 in shade order.
+   */
   indigo: [
     '#eef2ff',
     '#e0e7ff',
@@ -235,6 +307,10 @@ const V3_COLOR_SCALES = {
     '#312e81',
     '#1e1b4b',
   ],
+
+  /**
+   * HEX values for violet-50 through violet-950 in shade order.
+   */
   violet: [
     '#f5f3ff',
     '#ede9fe',
@@ -248,6 +324,10 @@ const V3_COLOR_SCALES = {
     '#4c1d95',
     '#2e1065',
   ],
+
+  /**
+   * HEX values for purple-50 through purple-950 in shade order.
+   */
   purple: [
     '#faf5ff',
     '#f3e8ff',
@@ -261,6 +341,10 @@ const V3_COLOR_SCALES = {
     '#581c87',
     '#3b0764',
   ],
+
+  /**
+   * HEX values for fuchsia-50 through fuchsia-950 in shade order.
+   */
   fuchsia: [
     '#fdf4ff',
     '#fae8ff',
@@ -274,6 +358,10 @@ const V3_COLOR_SCALES = {
     '#701a75',
     '#4a044e',
   ],
+
+  /**
+   * HEX values for pink-50 through pink-950 in shade order.
+   */
   pink: [
     '#fdf2f8',
     '#fce7f3',
@@ -287,6 +375,10 @@ const V3_COLOR_SCALES = {
     '#831843',
     '#500724',
   ],
+
+  /**
+   * HEX values for rose-50 through rose-950 in shade order.
+   */
   rose: [
     '#fff1f2',
     '#ffe4e6',

@@ -7,13 +7,14 @@ import {
 } from './dart-colors'
 
 /**
- * Regex for CSS named color keywords.
- * Built dynamically from the named color map.
- * Sort names by length descending to avoid partial matches (e.g. "gray" before "grey").
- * Skip matches preceded by -, $, @, # (variable prefixes).
- * Negative lookahead (?!-) prevents matching partial hyphenated names.
+ * CSS color keywords bounded by identifier, variable, and selector syntax.
+ * The first capture holds the preceding delimiter and the second the name.
  */
 const NAMED_COLOR_REGEX = buildNamedColorRegex()
+
+/**
+ * Shared empty set for languages without Dart constructor labels.
+ */
 const EMPTY_DART_COLOR_COMPONENT_NAME_STARTS: ReadonlySet<number> = new Set()
 
 /**
@@ -47,7 +48,7 @@ function buildNamedColorRegex(): RegExp {
 
 /**
  * Detect CSS named color keywords (e.g. "red", "blue", "rebeccapurple").
- * Skips matches preceded by variable prefixes (-, $, @, #).
+ * Skips names preceded by `-`, `$`, `@`, or `#`.
  *
  * @param text - The document text to scan for named colors
  * @param context - Optional strategy context with language and matching mode
@@ -104,7 +105,9 @@ export function findNamedColors(
  *
  * @param text - The full document text
  * @param start - The start offset of the named color
+ * @param end - Exclusive end of the candidate keyword
  * @param context - Optional strategy context with language and matching mode
+ * @param dartColorComponentNameStarts - Offsets of Dart argument labels to skip
  * @returns Whether the named color should be reported
  */
 function isNamedColorAllowed(

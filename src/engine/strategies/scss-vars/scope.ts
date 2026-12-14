@@ -3,18 +3,42 @@ import type {
   VariableUsage,
 } from '../shared/variable-definition'
 
+/**
+ * SCSS block and the bindings available while processing it in source order.
+ */
 interface ScssScope {
+  /**
+   * Local bindings indexed by normalized Sass variable name.
+   */
   readonly definitions: Map<string, RangedVariableDefinition>
+
+  /**
+   * Whether to bind assignments, invalidate uncertain values, or defer
+   * evaluation.
+   */
   readonly kind: 'static' | 'dynamic' | 'deferred'
 }
 
+/**
+ * SCSS reference bound to the declaration visible at its source position.
+ */
 export interface BoundScssUsage extends VariableUsage {
+  /**
+   * Binding captured at the usage site before later reassignments.
+   */
   readonly definition: RangedVariableDefinition
 }
 
+/**
+ * Scan qualified Sass variables and scope delimiters while skipping comments
+ * and strings.
+ */
 const TOKEN_REGEX =
   /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(?:(?<namespace>[-\w]+)\.)?\$(?<name>[-\w]+)|[{}();[\]]/gu
 
+/**
+ * Maximum number of active SCSS scopes including the root.
+ */
 const MAX_SCOPE_DEPTH = 256
 
 /**
@@ -30,6 +54,15 @@ function normalizeScssVariableKey(name: string): string {
 /**
  * Bind references in source order. Aliases retain their value at assignment,
  * and only the root scope is exported to importing stylesheets.
+ *
+ * @param text - SCSS source to process in assignment order.
+ * @param filePath - Source identity attached to local declarations.
+ * @param initialDefinitions - Bindings available in the root scope before
+ *   scanning.
+ * @param privateDefinitions - Fallback bindings visible locally but excluded
+ *   from the initial exports.
+ * @returns Root bindings and resolved usages, both empty if the scope limit is
+ *   exceeded.
  */
 export function bindScssVariables(
   text: string,

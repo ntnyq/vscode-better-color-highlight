@@ -147,6 +147,11 @@ function findStylusVarUsageAtOffset(
 
 /**
  * Resolve a Stylus reference through local aliases to a color definition.
+ *
+ * @param text - Stylus source containing local assignments and references.
+ * @param offset - Document offset inside the variable usage.
+ * @param context - Source identity and literal parsing settings.
+ * @returns The final color declaration, or null for an unresolved reference.
  */
 export async function resolveStylusVarDefinition(
   text: string,

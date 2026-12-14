@@ -1,11 +1,21 @@
+/**
+ * CSS value and priority kept separate for parsing and cascade comparisons.
+ */
 export interface ParsedCssDeclarationValue {
-  /** Whether the value ends with a CSS declaration priority annotation. */
+  /**
+   * Whether the value ends with a CSS declaration priority annotation.
+   */
   readonly isImportant: boolean
 
-  /** Trimmed semantic value without a terminal priority annotation. */
+  /**
+   * Trimmed semantic value without a terminal priority annotation.
+   */
   readonly value: string
 }
 
+/**
+ * Terminal priority marker with optional CSS comments and whitespace.
+ */
 const IMPORTANT_SUFFIX_REGEX =
   /!\s*(?:\/\*[\s\S]*?\*\/\s*)*important(?:\s|\/\*[\s\S]*?\*\/)*$/iu
 

@@ -9,6 +9,9 @@ import {
   type MissingColorComponents,
 } from './space'
 
+/**
+ * Explicit RGB and XYZ processing spaces accepted by relative color().
+ */
 const SPACES = new Set<CssColorSpace>([
   'srgb',
   'srgb-linear',
@@ -54,6 +57,13 @@ function tokenizeArguments(source: string): string[] | null {
 
 /**
  * Resolve static relative CSS colors in the function's processing space.
+ *
+ * @param name - Lowercase name of the outer color function.
+ * @param args - Argument text beginning with the from keyword.
+ * @param parseOrigin - Parser for the origin expression at the next nesting
+ *   level.
+ * @returns A color in the requested space, or null for an unsupported origin or
+ *   channel calculation.
  */
 export function parseRelativeColor(
   name: string,
@@ -208,6 +218,14 @@ function getChannelNames(space: CssColorSpace): readonly string[] {
   return ['r', 'g', 'b']
 }
 
+/**
+ * Convert stored channel values to the units exposed by relative color
+ * keywords.
+ *
+ * @param name - Function name distinguishing rgb() from color(srgb ...).
+ * @param space - Processing space of the converted origin.
+ * @returns Multipliers for the three non-alpha channels in source order.
+ */
 function getChannelScales(name: string, space: CssColorSpace): ColorChannels {
   if (name === 'rgb' || name === 'rgba') {
     return [255, 255, 255]
@@ -218,6 +236,15 @@ function getChannelScales(name: string, space: CssColorSpace): ColorChannels {
   return [1, 1, 1]
 }
 
+/**
+ * Find the numeric value corresponding to 100% for a relative channel.
+ *
+ * @param space - Color space whose percentage rules apply.
+ * @param index - Zero-based channel index, with lightness first in Lab and LCH.
+ * @param fallback - Keyword scale for spaces without a separate percentage
+ *   scale.
+ * @returns Reference magnitude used to convert the percentage to a number.
+ */
 function getPercentageScale(
   space: CssColorSpace,
   index: number,

@@ -13,10 +13,17 @@ import {
   type StaticArgument,
 } from './shared/static-call'
 
+/**
+ * Candidate SwiftUI Color and UIKit UIColor initializer heads.
+ */
 const SWIFT_CALL = /(?:(?:SwiftUI|UIKit)\.)?(?:Color|UIColor)\s*\(/gu
 
 /**
  * Detect static SwiftUI and UIKit components, excluding assets/system colors.
+ *
+ * @param text - Swift source containing color initializers.
+ * @param context - Optional language filter for the detector.
+ * @returns Native color matches for initializers with static arguments.
  */
 export function findSwiftColors(
   text: string,
@@ -45,6 +52,10 @@ export function findSwiftColors(
 
 /**
  * Resolve explicit sRGB, linear sRGB, Display P3, HSB, and grayscale values.
+ *
+ * @param source - Entire Color or UIColor initializer call.
+ * @returns Channels and source formatters, or null for unsupported labels or
+ *   dynamic values.
  */
 export function parseSwiftColor(source: string): NativeColor | null {
   const original = parseStaticCall(source)

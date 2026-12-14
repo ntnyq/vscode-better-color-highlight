@@ -28,6 +28,9 @@ export interface HighlightState {
   readonly uri: string
 }
 
+/**
+ * Latest decoration summary for each tracked document URI.
+ */
 const highlightStates = new Map<string, HighlightState>()
 
 /**

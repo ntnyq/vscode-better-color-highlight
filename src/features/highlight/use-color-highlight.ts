@@ -33,14 +33,28 @@ import type {
   StrategyRunOptions,
 } from './types'
 
+/**
+ * Maximum distinct colors decorated in one editor scan.
+ */
 const MAX_HIGHLIGHT_COLOR_COUNT = 256
+
+/**
+ * Maximum decorated ranges across all colors in one editor scan.
+ */
 const MAX_HIGHLIGHT_MATCH_COUNT = 10_000
 
+/**
+ * Cancellation handle and read-only signal shared by a single highlight run.
+ */
 interface HighlightRunCancellation {
-  /** Mark the associated strategy run as superseded. */
+  /**
+   * Mark the associated strategy run as superseded.
+   */
   readonly cancel: () => void
 
-  /** Cancellation state passed to color detectors. */
+  /**
+   * Cancellation state passed to color detectors.
+   */
   readonly signal: CancellationSignal
 }
 
@@ -110,9 +124,12 @@ function logHighlightTruncation(
 }
 
 /**
- * Create a stable signature for the current text revision, language, and config.
+ * Create a stable signature for the current text revision, language, and
+ * config.
  *
  * @param textRevision - The current debounced document text revision
+ * @param dependencyRevision - Revision of external color sources used by the
+ *   scan
  * @param languageId - The document language ID
  * @param highlightConfig - The highlight configuration snapshot
  * @returns Serialized signature for detecting unchanged highlight runs
@@ -287,6 +304,9 @@ async function runStrategies(
  * 3. Text changes are debounced (100ms) to avoid processing every keystroke
  * 4. Strategies are run on the debounced text
  * 5. Results are grouped by color and applied as decorations
+ *
+ * @param dependencyRevision - Reactive revision used to rescan editors when an
+ *   external color source changes.
  */
 export function useColorHighlight(
   dependencyRevision: Readonly<Ref<number>> = ref(0),
@@ -370,6 +390,8 @@ export function useColorHighlight(
  * @param editor - The VS Code text editor to track
  * @param cache - The decoration type cache for this editor
  * @param disposables - Array to push cleanup functions into
+ * @param dependencyRevision - Reactive counter for changes to external color
+ *   sources
  */
 function setupEditorTracking(
   editor: TextEditor,

@@ -1,11 +1,18 @@
 import { hexARGBToRgb, rgbString } from '../../shared/color'
 import type { ColorMatch } from '../detection'
 
+/**
+ * Unqualified Compose Color calls with eight ARGB digits and an optional Kotlin
+ * long suffix.
+ */
 const COMPOSE_ARGB_HEX_REGEX =
   /(?<prefix>^|[^\w.])(?<source>Color\(\s*(?<hex>0x[a-f\d]{8})(?:u?l)?\s*\))/giu
 
 /**
  * Detect statically packed ARGB colors in Jetpack Compose constructors.
+ *
+ * @param text - Kotlin source containing Compose color expressions.
+ * @returns Matches covering each constructor, including its integer suffix.
  */
 export function findComposeArgbHexColors(text: string): ColorMatch[] {
   const matches: ColorMatch[] = []

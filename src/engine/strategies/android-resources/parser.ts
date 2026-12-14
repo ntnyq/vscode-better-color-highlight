@@ -1,44 +1,135 @@
 import type { ColorSourceRange } from '../../definition/types'
 
+/**
+ * Attribute value with a source range that excludes its surrounding quotes.
+ */
 interface XmlAttribute extends ColorSourceRange {
+  /**
+   * Raw attribute text with entity references left intact.
+   */
   readonly value: string
 }
 
+/**
+ * XML element tracked while matching opening and closing tags.
+ */
 interface XmlElement extends ColorSourceRange {
+  /**
+   * Tag name including any namespace prefix.
+   */
   readonly name: string
+
+  /**
+   * Quoted attribute values indexed by their exact names.
+   */
   readonly attributes: ReadonlyMap<string, XmlAttribute>
+
+  /**
+   * Enclosing element, omitted for the document root.
+   */
   readonly parent?: XmlElement
+
+  /**
+   * Offset immediately after the opening tag.
+   */
   readonly contentStart: number
+
+  /**
+   * Start of the closing tag, equal to contentStart for an empty element.
+   */
   contentEnd: number
+
+  /**
+   * Exclusive end of the closing or self-closing tag.
+   */
   end: number
+
+  /**
+   * Whether nested elements prevent treating the content as plain text.
+   */
   hasChildren: boolean
 }
 
+/**
+ * Named color declared directly under the resources element of a values file.
+ */
 export interface AndroidColorDeclaration {
+  /**
+   * Resource identifier from the name attribute.
+   */
   readonly name: string
+
+  /**
+   * Trimmed element text, or null when the content includes markup.
+   */
   readonly value: string | null
+
+  /**
+   * Entire declaration including its XML tags.
+   */
   readonly range: ColorSourceRange
+
+  /**
+   * Identifier inside the quotes of the name attribute.
+   */
   readonly nameRange: ColorSourceRange
 }
 
+/**
+ * Package-local color reference and its range without surrounding whitespace.
+ */
 export interface AndroidColorReference extends ColorSourceRange {
+  /**
+   * Resource identifier following the `@color/` prefix.
+   */
   readonly name: string
 }
 
+/**
+ * Declarations and reference sites collected from one resource XML snapshot.
+ */
 export interface AndroidResourceDocument {
+  /**
+   * Color definitions from a values file, empty for other resources.
+   */
   readonly declarations: readonly AndroidColorDeclaration[]
+
+  /**
+   * Local color references in attributes or plain element content.
+   */
   readonly references: readonly AndroidColorReference[]
 }
 
+/**
+ * Identifier syntax accepted for color resource names.
+ */
 const RESOURCE_NAME = /^[A-Za-z_]\w*$/u
+
+/**
+ * Whole-value reference to a color in the current resource package.
+ */
 const COLOR_REFERENCE = /^@color\/(?<name>[A-Za-z_]\w*)$/u
+
+/**
+ * Maximum total elements accepted in a single XML document.
+ */
 const MAX_XML_ELEMENTS = 20_000
+
+/**
+ * Maximum number of simultaneously open XML elements.
+ */
 const MAX_XML_DEPTH = 128
 
 /**
  * Parse a bounded XML subset without expanding entities or executing DTDs.
  * Offsets remain UTF-16 positions in the original source. Unsupported or
  * malformed markup rejects the document instead of hiding possible duplicates.
+ *
+ * @param text - Unmodified XML source used for every range.
+ * @param isValuesFile - Require a resources root and collect its color
+ *   declarations.
+ * @returns Parsed resource sites, or null for unsupported, malformed, or
+ *   oversized structures.
  */
 export function parseAndroidResourceDocument(
   text: string,
@@ -108,11 +199,21 @@ export function parseAndroidResourceDocument(
 
 /**
  * Recognize only complete, package-local color references.
+ *
+ * @param value - Complete reference after trimming whitespace.
+ * @returns The resource name without the prefix, or null for other values.
  */
 export function parseAndroidColorReference(value: string): string | null {
   return value.match(COLOR_REFERENCE)?.groups?.name ?? null
 }
 
+/**
+ * Locate a complete color reference within untrimmed XML text.
+ *
+ * @param value - Attribute value or element content.
+ * @param start - Document offset of the first untrimmed character.
+ * @returns The reference with absolute offsets, or null for other values.
+ */
 function parseReference(
   value: string,
   start: number,
@@ -243,6 +344,14 @@ function findTagEnd(text: string, start: number): number {
   return -1
 }
 
+/**
+ * Collect quoted attributes while preserving their document offsets.
+ *
+ * @param tag - Complete opening or self-closing tag.
+ * @param cursor - Tag-relative offset after the element name.
+ * @param start - Document offset of the opening angle bracket.
+ * @returns Attributes by name, or null for malformed or duplicate attributes.
+ */
 function parseAttributes(
   tag: string,
   cursor: number,

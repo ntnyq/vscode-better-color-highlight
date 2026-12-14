@@ -4,6 +4,9 @@ import { findHexRGBA, findHexARGB } from '../hex'
 import { findHwb } from '../hwb'
 import { findNamedColors } from '../named-colors'
 
+/**
+ * Language, keyword policy, and HEX byte order for parsing a single literal.
+ */
 type DirectColorContext = Partial<
   Pick<StrategyContext, 'languageId' | 'namedColorMatchMode' | 'useARGB'>
 >

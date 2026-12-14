@@ -11,15 +11,39 @@ import {
   type StaticCall,
 } from './shared/static-call'
 
+/**
+ * Fully qualified Unity color constructors, including the optional global
+ * alias.
+ */
 const UNITY_CALL = /new\s+(?:global::)?UnityEngine\.Color(?:32)?\s*\(/gu
+
+/**
+ * Maximum constructor length in UTF-16 code units including the new keyword.
+ */
 const MAX_UNITY_CALL_LENGTH = 4096
+
+/**
+ * Positional channel order and accepted C# argument labels.
+ */
 const UNITY_CHANNELS = ['r', 'g', 'b', 'a'] as const
+
+/**
+ * Signed decimal integer syntax with optional digit separators.
+ */
 const UNITY_INTEGER = /^[+-]?\d(?:_*\d)*$/u
+
+/**
+ * Single-precision C# literal syntax with a required f or F suffix.
+ */
 const UNITY_FLOAT =
   /^[+-]?(?:\d(?:_*\d)*(?:\.\d(?:_*\d)*)?|\.\d(?:_*\d)*)(?:[eE][+-]?\d(?:_*\d)*)?[fF]$/u
 
 /**
  * Detect explicit Unity constructors without inferring C# imports or aliases.
+ *
+ * @param text - C# source containing qualified Unity constructors.
+ * @param context - Optional language filter for the detector.
+ * @returns Complete Color and Color32 expressions with static channels.
  */
 export function findUnityColors(
   text: string,
@@ -60,6 +84,10 @@ export function findUnityColors(
 
 /**
  * Parse static normalized Color or byte Color32 components, preserving syntax.
+ *
+ * @param source - Full constructor expression including the new keyword.
+ * @returns Channels and source formatters, or null for unsupported argument
+ *   syntax or values.
  */
 export function parseUnityColor(source: string): NativeColor | null {
   const prefix = source.match(/^new\s+(?:global::)?/u)?.[0]

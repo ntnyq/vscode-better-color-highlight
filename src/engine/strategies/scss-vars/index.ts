@@ -92,6 +92,11 @@ interface ScssFileContentCacheEntry {
    * Open text-document version when the dependency has unsaved changes.
    */
   readonly documentVersion?: number
+
+  /**
+   * Open document identity used to distinguish matching versions after a
+   * reopen.
+   */
   readonly documentSession?: number
 
   /**
@@ -143,8 +148,12 @@ interface ScssResolveState {
    * Request-local existence results also bound failed module discovery.
    */
   readonly moduleProbes: Map<string, boolean>
-  /** Cancellation shared through dependency traversal. */
+
+  /**
+   * Cancellation shared through dependency traversal.
+   */
   readonly signal?: CancellationSignal
+
   /**
    * Files currently on the recursion stack.
    */
@@ -155,7 +164,9 @@ interface ScssResolveState {
    */
   readonly loadPaths: readonly string[]
 
-  /** Shared bound for unique workspace dependency reads. */
+  /**
+   * Shared bound for unique workspace dependency reads.
+   */
   readonly workspaceReadBudget?: WorkspaceReadBudget
 
   /**
@@ -211,11 +222,10 @@ function mergeMissingScssVarDefs(
 }
 
 /**
- * Build local filesystem candidates for a Sass module specifier.
+ * Build file, partial, and index candidates for one Sass module path.
  *
- * @param fromFilePath - The file path containing the Sass statement
- * @param specifier - The raw Sass module specifier
- * @returns Candidate file paths in Sass resolution order
+ * @param specPath - Module path resolved against an importer or load path.
+ * @returns Candidate file paths in lookup order.
  */
 function getScssModuleCandidatesForPath(specPath: string): string[] {
   const specBase = basenameWorkspacePath(specPath)
@@ -336,10 +346,12 @@ function getScssModuleCandidates(
 }
 
 /**
- * Check whether a local file path exists.
+ * Reuse a Sass dependency snapshot while its file and editor metadata match.
  *
- * @param filePath - The file path to check
- * @returns Whether the file exists and is accessible
+ * @param filePath - Resolved path or URI of the dependency.
+ * @param workspaceReadBudget - Shared allowance for distinct dependencies.
+ * @param signal - Cancellation state of the requesting scan.
+ * @returns Source text, or null if cancelled, unreadable, or over budget.
  */
 async function readCachedScssFile(
   filePath: string,
@@ -407,6 +419,7 @@ async function readCachedScssFile(
  *
  * @param fromFilePath - The file path containing the Sass statement
  * @param specifier - The raw Sass module specifier
+ * @param state - Shared load paths, probe limits, and cancellation state
  * @returns The resolved local file path, or null when unresolved/unsupported
  */
 async function resolveScssModulePath(
@@ -574,7 +587,7 @@ async function loadScssModule(
  * @param text - The module source text
  * @param state - Shared resolver state for bounds and cycle detection
  * @param depth - Current recursive resolution depth
- * @returns Map of forwarded variable names to raw values
+ * @returns Forwarded names mapped to their source declarations
  */
 async function collectForwardedScssVarDefs(
   filePath: string,
@@ -649,9 +662,9 @@ function isSameScssVarDefinition(
  *
  * @param text - The SCSS source text to scan for imports
  * @param context - Strategy context containing the current file path
- * @param state - Optional shared resolver state for nested imports
+ * @param state - Shared resolver state for nested imports
  * @param depth - Current recursive resolution depth
- * @returns Map of imported variable names to raw values
+ * @returns Imported names mapped to their source declarations
  */
 async function collectImportedScssVarDefs(
   text: string,
@@ -697,7 +710,9 @@ async function collectImportedScssVarDefs(
  *
  * @param text - The SCSS source text to scan for `@use` statements
  * @param context - Strategy context containing the current file path
- * @returns Map of star-used variable names to raw values
+ * @param state - Shared module probes and traversal limits
+ * @param depth - Current dependency depth, starting at zero
+ * @returns Unambiguous public names mapped to their source declarations
  */
 async function collectUsedStarScssVarDefs(
   text: string,
@@ -756,6 +771,8 @@ async function collectUsedStarScssVarDefs(
  *
  * @param text - The SCSS source text to scan for `@use` statements
  * @param context - Strategy context containing the current file path
+ * @param state - Shared module probes and traversal limits
+ * @param depth - Current dependency depth, starting at zero
  * @returns Array of loaded namespaced SCSS modules
  */
 async function collectUsedScssModules(
@@ -833,7 +850,13 @@ async function bindEntryScssVariables(text: string, context?: StrategyContext) {
   return bindScssVariables(text, context?.filePath ?? '', definitions)
 }
 
+/**
+ * Variable reference under the cursor, optionally qualified by a Sass module.
+ */
 interface ScssVarToken extends VariableUsage {
+  /**
+   * Module prefix before the dot in a qualified reference.
+   */
   readonly namespace?: string
 }
 
@@ -873,6 +896,12 @@ function findScssVarTokenAtOffset(
 /**
  * Resolve the SCSS variable reference at an offset to its final color
  * declaration.
+ *
+ * @param text - Current SCSS document snapshot.
+ * @param offset - Document offset within the variable or module-qualified
+ *   reference.
+ * @param context - Source path, load paths, and dependency permissions.
+ * @returns A source link to the bound color declaration, or null if unresolved.
  */
 export async function resolveScssVarDefinition(
   text: string,
@@ -899,6 +928,10 @@ export async function resolveScssVarDefinition(
 
 /**
  * Detect SCSS variable colors using the binding visible at each reference.
+ *
+ * @param text - SCSS document to bind in assignment order.
+ * @param context - Source path, dependency settings, and cancellation state.
+ * @returns Color-valued usages, or an empty list on cancellation.
  */
 export async function findScssVars(
   text: string,

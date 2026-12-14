@@ -13,29 +13,60 @@ import {
   type TailwindColorUtility,
 } from './utility'
 
+/**
+ * Detection settings with optional palette overrides for standalone utility
+ * scans.
+ */
 type TailwindDetectorContext = Partial<StrategyContext> & {
   readonly hasV4Signal?: boolean
   readonly mode?: 'auto' | 'v3' | 'v4'
 }
 
+/**
+ * A parsed utility and the display color obtained from the active theme.
+ */
 export interface ResolvedTailwindColorUtility {
+  /**
+   * Resolved rgb() or rgba() value after applying the opacity modifier.
+   */
   readonly color: string
+
+  /**
+   * Original token range, variants, and value used for contrast checks and
+   * highlighting.
+   */
   readonly utility: TailwindColorUtility
 }
 
 /**
  * Detect Tailwind color utilities from the current or configured theme.
+ *
+ * @param text - Document containing utilities and any local theme declarations.
+ * @returns Read-only color matches resolved without external files.
  */
 export function findTailwindThemeColors(text: string): ColorMatch[]
+
 /**
  * Detect Tailwind utility colors with optional configured theme loading.
+ *
+ * @param text - Current document containing the utility tokens.
+ * @param context - Theme mode, source paths, and permissions for dependency
+ *   reads.
+ * @returns Matches immediately for local themes or asynchronously for
+ *   configured sources.
  */
 export function findTailwindThemeColors(
   text: string,
   context: TailwindDetectorContext,
 ): ColorMatch[] | Promise<ColorMatch[]>
+
 /**
  * Detect Tailwind utility colors with optional configured theme loading.
+ *
+ * @param text - Source to scan for Tailwind utilities.
+ * @param context - Optional palette and stylesheet settings.
+ * @returns Read-only matches covering complete utilities, including their
+ *   variants.
  */
 export function findTailwindThemeColors(
   text: string,
@@ -49,19 +80,33 @@ export function findTailwindThemeColors(
 
 /**
  * Resolve Tailwind utility colors and retain their parsed source metadata.
+ *
+ * @param text - Document containing utility tokens and any embedded theme.
+ * @returns Resolved utilities using the local theme and base palette.
  */
 export function resolveTailwindColorUtilities(
   text: string,
 ): ResolvedTailwindColorUtility[]
+
 /**
  * Resolve Tailwind utilities, loading configured sources when applicable.
+ *
+ * @param text - Source snapshot used for token offsets.
+ * @param context - Theme mode and permissions for external stylesheets.
+ * @returns Resolved utilities or a promise when configured sources must be
+ *   loaded.
  */
 export function resolveTailwindColorUtilities(
   text: string,
   context?: TailwindDetectorContext,
 ): ResolvedTailwindColorUtility[] | Promise<ResolvedTailwindColorUtility[]>
+
 /**
  * Resolve Tailwind utilities against a local or configured color theme.
+ *
+ * @param text - Document containing the candidate utilities.
+ * @param context - Theme selection and optional dependency settings.
+ * @returns Parsed utilities paired with their colors after applying opacity.
  */
 export function resolveTailwindColorUtilities(
   text: string,

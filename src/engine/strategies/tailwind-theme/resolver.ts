@@ -12,23 +12,61 @@ import type {
   TailwindThemeColor,
 } from './types'
 
+/**
+ * Base palette selection before applying stylesheet declarations.
+ */
 export interface ResolveTailwindThemeOptions {
+  /**
+   * Use v4 in automatic mode when a source signals v4 syntax, otherwise v3.
+   * @default 'auto'
+   */
   readonly mode?: TailwindColorMode
 }
 
+/**
+ * Theme lookup result with optional provenance for source navigation.
+ */
 export type TailwindResolvedColor = TailwindThemeColor
 
+/**
+ * Winning base or stylesheet value before resolving aliases.
+ */
 interface ThemeValueDefinition {
+  /**
+   * Whether a var() alias may refer to an ordinary CSS custom property.
+   */
   readonly inline: boolean
+
+  /**
+   * Original declaration when the value came from a stylesheet.
+   */
   readonly source?: TailwindRangedValue
+
+  /**
+   * Unresolved color expression or variable alias.
+   */
   readonly value: string
 }
 
+/**
+ * Color reached after following theme and custom property aliases.
+ */
 interface ResolvedThemeValue {
+  /**
+   * Terminal declaration when the resolved color has a source location.
+   */
   readonly source?: TailwindRangedValue
+
+  /**
+   * Resolved rgb() or rgba() string before utility opacity is applied.
+   */
   readonly value: string
 }
 
+/**
+ * Ordered change that clears the color namespace, removes a name, or assigns a
+ * value.
+ */
 type ThemeCascadeEvent =
   | {
       readonly kind: 'reset'
@@ -43,11 +81,22 @@ type ThemeCascadeEvent =
       readonly name: string
     }
 
+/**
+ * Single var() alias with no fallback or surrounding expression.
+ */
 const EXACT_VAR_REGEX = /^var\(\s*(?<name>--[-\w]+)\s*\)$/u
+
+/**
+ * Maximum number of theme and property lookups along a single alias chain.
+ */
 const MAX_ALIAS_DEPTH = 32
 
 /**
  * Merge parsed sources with the selected base palette and resolve colors.
+ *
+ * @param sources - Parsed stylesheets in cascade order.
+ * @param options - Base palette selection policy.
+ * @returns Resolvable colors and the palette mode selected for these sources.
  */
 export function resolveTailwindTheme(
   sources: readonly ParsedTailwindThemeSource[],
@@ -58,6 +107,10 @@ export function resolveTailwindTheme(
 
 /**
  * Synchronously merge parsed sources for detectors that do not load files.
+ *
+ * @param sources - Parsed stylesheets in cascade order.
+ * @param options - Palette selection policy applied before the cascade.
+ * @returns A resolved theme using only the supplied sources and base palette.
  */
 export function resolveTailwindThemeImmediately(
   sources: readonly ParsedTailwindThemeSource[],
@@ -109,6 +162,11 @@ export function resolveTailwindThemeImmediately(
 
 /**
  * Resolve one utility color name from an already resolved theme.
+ *
+ * @param theme - Result of applying theme declarations and resolving aliases.
+ * @param name - Utility value without its prefix or opacity modifier.
+ * @returns The matching color and optional declaration, or null for an absent
+ *   name.
  */
 export function resolveTailwindThemeColor(
   theme: TailwindColorTheme,

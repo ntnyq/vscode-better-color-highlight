@@ -24,6 +24,9 @@ import {
 } from '../strategies'
 import type { ColorDetector } from './'
 
+/**
+ * Settings that select detectors for a document and its language.
+ */
 export type StrategyRegistryConfig = Omit<
   Pick<
     NestedScopedConfigs,
@@ -70,10 +73,11 @@ function isLanguageMatch(
 }
 
 /**
- * Check whether a language ID should use JSON-specific detection.
+ * Check whether to apply JSON-specific detection to a document.
  *
- * @param languageId - The document language ID to check
- * @returns Whether the language is JSON or JSONC
+ * @param languageId - VS Code language identifier.
+ * @param filePath - Optional path or URI used to recognize a .tokens file.
+ * @returns Whether the document is JSON, JSONC, or a .tokens file.
  */
 function isJsonLanguage(languageId: string, filePath?: string): boolean {
   return (

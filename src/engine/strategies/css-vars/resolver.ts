@@ -19,19 +19,53 @@ import { resolveDirectColor } from '../shared/direct-color'
 import { walkCssCode } from './parser'
 import type { CssSourceContext, CssVarDeclaration } from './parser'
 
+/**
+ * Local and external declarations available to one custom property lookup.
+ */
 export interface ResolveCssVarMatchOptions {
+  /**
+   * Declarations in the requesting document, which take precedence by name.
+   */
   readonly currentDeclarations: readonly CssVarDeclaration[]
+
+  /**
+   * Declarations loaded from configured sources for names absent locally.
+   */
   readonly externalDeclarations: readonly CssVarDeclaration[]
+
+  /**
+   * Optional parser settings, cancellation signal, and reference locator.
+   */
   readonly strategyContext?: StrategyContext
 }
 
+/**
+ * Cascade candidates for one property name in one declaration set.
+ */
 interface CssVarDeclarationGroup {
+  /**
+   * Winning declaration for each selector list and at-rule combination.
+   */
   readonly byContext: Map<string, CssVarDeclaration>
+
+  /**
+   * Whether any declaration makes external lookup of this name ambiguous.
+   */
   hasUntrusted: boolean
 }
 
+/**
+ * Per-scan lookup tables reused across variable references and aliases.
+ */
 interface IndexedCssVarOptions extends ResolveCssVarMatchOptions {
+  /**
+   * Current document declarations grouped by property name.
+   */
   readonly currentByName: ReadonlyMap<string, CssVarDeclarationGroup>
+
+  /**
+   * Configured source declarations grouped by property name.
+   */
   readonly externalByName: ReadonlyMap<string, CssVarDeclarationGroup>
 }
 
@@ -77,17 +111,54 @@ function indexCssVarDeclarations(declarations: readonly CssVarDeclaration[]) {
   return byName
 }
 
+/**
+ * A parsed var() reference with the context of its containing declaration.
+ */
 export interface CssVarUsage {
+  /**
+   * Referenced custom property name including the leading double hyphen.
+   */
   readonly name: string
+
+  /**
+   * Optional expression after the first top-level comma.
+   */
   readonly fallback?: string
+
+  /**
+   * Name span inside the call without surrounding whitespace.
+   */
   readonly nameRange: ColorSourceRange
+
+  /**
+   * Entire var() call including any fallback and closing parenthesis.
+   */
   readonly originRange: ColorSourceRange
+
+  /**
+   * Selector prelude at the reference site.
+   */
   readonly selector: string
+
+  /**
+   * Normalized selector text for the enclosing rule.
+   */
   readonly normalizedSelector: string
+
+  /**
+   * Full selector list used to match a declaration in the same rule context.
+   */
   readonly selectorContext: readonly string[]
+
+  /**
+   * Enclosing at-rule preludes at the point of use.
+   */
   readonly atRuleContext: readonly string[]
 }
 
+/**
+ * Result of selecting a declaration before evaluating its value.
+ */
 export type CssVarCandidateResolution =
   | {
       readonly status: 'found'
@@ -100,6 +171,10 @@ export type CssVarCandidateResolution =
       readonly status: 'ambiguous'
     }
 
+/**
+ * Color lookup outcome distinguishing missing or invalid bindings from
+ * ambiguity and valid non-color values.
+ */
 type CssVarResolution =
   | {
       readonly status: 'resolved'
@@ -119,8 +194,15 @@ type CssVarResolution =
       readonly status: 'non-color'
     }
 
+/**
+ * Maximum recursive depth when following aliases or expanding nested var()
+ * expressions.
+ */
 const MAX_RESOLUTION_DEPTH = 16
 
+/**
+ * Selector and at-rule information passed between recursive lookups.
+ */
 export type CssVarSourceContext = Pick<
   CssSourceContext,
   'atRuleContext' | 'normalizedSelector' | 'selectorContext'
@@ -289,10 +371,12 @@ export async function resolveCssVarDefinition(
  * Resolve one parsed `var(...)` usage.
  *
  * @param usage - Variable name and optional fallback
+ * @param context - Selector and at-rule context for declaration lookup
  * @param options - Resolver declaration sets
  * @param seen - Variable names already visited in this chain
  * @param depth - Current recursion depth
- * @param canUseInvalidFallback - Whether invalid declarations may use caller fallback
+ * @param canUseInvalidFallback - Whether invalid declarations may use caller
+ *   fallback
  * @returns Resolution state for the variable usage
  */
 async function resolveCssVarUsage(
@@ -341,13 +425,8 @@ async function resolveCssVarUsage(
 }
 
 /**
- * Resolve a normal CSS variable fallback.
- *
- * @param usage - Usage with an optional fallback value
- * @param options - Resolver declaration sets
- * @param seen - Variable names already visited in this chain
- * @param depth - Current recursion depth
- * @returns Resolved fallback color or missing state
+ * Keep only the branch that supplied the color. A fallback must not link to
+ * a missing declaration or to a discarded cyclic or invalid value.
  */
 async function resolveFallback(
   usage: Pick<CssVarUsage, 'name' | 'fallback'>,
@@ -372,6 +451,9 @@ async function resolveFallback(
   return withCssReference(result, options, usage.name)
 }
 
+/**
+ * Attach the caller to the resolved branch only when tracing is requested.
+ */
 function withCssReference(
   result: CssVarResolution,
   options: IndexedCssVarOptions,
@@ -390,6 +472,9 @@ function withCssReference(
   }
 }
 
+/**
+ * Record the winning declaration or a fallback and its resolved inputs.
+ */
 function createCssReference(
   locate: ReferenceLocator,
   name: string,
@@ -415,6 +500,7 @@ function createCssReference(
  *
  * @param value - Raw custom property or fallback value
  * @param currentName - Current custom property name used for shorthand hints
+ * @param context - Context inherited by variable references inside the value
  * @param options - Resolver declaration sets
  * @param seen - Variable names already visited in this chain
  * @param depth - Current recursion depth
@@ -494,6 +580,10 @@ async function resolveCssVarValue(
   return { status: 'non-color' }
 }
 
+/**
+ * Substituted expression and optional reference trace, or the reason
+ * substitution stopped.
+ */
 type ExpandedCssValue =
   | {
       readonly status: 'resolved'
@@ -602,6 +692,7 @@ function expandCssColorVariables(
  *
  * @param name - CSS custom property name, including `--`
  * @param options - Resolver declaration sets
+ * @param context - Optional rule context to prefer over a global candidate
  * @returns Candidate selection state
  */
 export function selectCssVarDeclaration(
@@ -684,6 +775,8 @@ function getExactCssVarAlias(
  *
  * @param text - Full document text
  * @param usage - Parsed variable usage
+ * @param declarationStart - Offset of the preceding delimiter, or -1 at the
+ *   start of the document
  * @returns Whether the usage belongs to an unsupported `--name:` value
  */
 function isSkippedCssCustomPropertyValueUsage(

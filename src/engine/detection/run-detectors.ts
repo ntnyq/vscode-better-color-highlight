@@ -5,22 +5,32 @@ import { arbitrateColorMatches } from './color-match'
  * Inputs for one detector run.
  */
 export interface RunColorDetectorsOptions {
-  /** Context shared by every detector. */
+  /**
+   * Context shared by every detector.
+   */
   readonly context: StrategyContext
 
-  /** Detectors applicable to the current document. */
+  /**
+   * Detectors applicable to the current document.
+   */
   readonly detectors: readonly ColorDetector[]
 
-  /** Optional isolated detector failure reporter. */
+  /**
+   * Optional isolated detector failure reporter.
+   */
   readonly onDetectorError?: (message: string) => void
 
-  /** Optional successful detector result observer. */
+  /**
+   * Optional successful detector result observer.
+   */
   readonly onDetectorResult?: (
     name: string,
     matches: readonly ColorMatch[],
   ) => void
 
-  /** Full source text passed to every detector. */
+  /**
+   * Full source text passed to every detector.
+   */
   readonly text: string
 }
 
@@ -28,7 +38,8 @@ export interface RunColorDetectorsOptions {
  * Run detectors sequentially when cancellable and concurrently otherwise.
  *
  * @param options - Detector inputs and optional observers
- * @returns Flattened successful matches in detector order
+ * @returns Matches in source order after overlap resolution, or an empty
+ *   array on cancellation
  */
 export async function runColorDetectors({
   context,

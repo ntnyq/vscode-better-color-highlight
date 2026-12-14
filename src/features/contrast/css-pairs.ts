@@ -29,6 +29,9 @@ import type {
   ResolvedContrastPair,
 } from './types'
 
+/**
+ * Languages scanned as standalone stylesheets for contrast pairs.
+ */
 const STYLE_LANGUAGES = new Set([
   'css',
   'less',
@@ -38,6 +41,10 @@ const STYLE_LANGUAGES = new Set([
   'stylus',
 ])
 
+/**
+ * Declarations that can alter the rendered colors and invalidate a static
+ * contrast check.
+ */
 const RENDERING_DEPENDENT_PROPERTIES = new Set([
   'all',
   'background',
@@ -48,25 +55,69 @@ const RENDERING_DEPENDENT_PROPERTIES = new Set([
   'opacity',
 ])
 
+/**
+ * Span of a CSS color value before resolving its expression.
+ */
 interface CssCandidate extends ContrastRange {
+  /**
+   * Identifier of the rule block or inline style containing the value.
+   */
   readonly contextKey: string
+
+  /**
+   * Whether this declaration has priority over later normal declarations.
+   */
   readonly isImportant: boolean
 }
 
+/**
+ * Winning foreground and background declarations from one CSS context.
+ */
 interface CssCandidatePair {
+  /**
+   * Value span selected for background-color.
+   */
   readonly background: CssCandidate
+
+  /**
+   * Value span selected for color.
+   */
   readonly foreground: CssCandidate
 }
 
+/**
+ * State for collecting declarations in a single block while scanning nested
+ * rules.
+ */
 interface CssBlockFrame {
+  /**
+   * Document offset of the opening brace used to identify this block.
+   */
   readonly open: number
+
+  /**
+   * Number of open parentheses protecting delimiters inside function arguments.
+   */
   parenthesisDepth: number
+
+  /**
+   * Completed declaration spans belonging directly to this block.
+   */
   readonly segments: ContrastRange[]
+
+  /**
+   * Offset at which the next declaration segment begins.
+   */
   segmentStart: number
 }
 
 /**
  * Resolve deterministic CSS declaration pairs from one bounded source.
+ *
+ * @param text - Stylesheet or markup document with embedded CSS.
+ * @param context - Language and parser settings used to resolve declarations.
+ * @returns Foreground and background colors from the same block or inline style
+ *   with determinate contrast.
  */
 export async function findCssContrastPairs(
   text: string,

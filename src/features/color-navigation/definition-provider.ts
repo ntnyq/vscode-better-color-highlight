@@ -12,10 +12,19 @@ import { config } from '../../extension/config'
 import { logger } from '../../shared/logger'
 import { resolveColorDefinition } from './resolve-color-definition'
 
+/**
+ * CRLF, CR, and LF sequences used to reconcile file and editor offsets.
+ */
 const LINE_ENDING_REGEX = /\r\n?|\n/gu
 
 /**
  * Provide a precise VS Code definition link for a color reference.
+ *
+ * @param document - Origin document whose version must remain current.
+ * @param position - Cursor position within the reference.
+ * @param cancellationToken - Cancellation state of the definition request.
+ * @returns A single verified link, or undefined for disabled, stale, or
+ *   unresolved lookups.
  */
 export async function provideColorDefinition(
   document: TextDocument,

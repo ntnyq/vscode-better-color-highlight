@@ -32,7 +32,10 @@ export interface ColorPresentations {
  * Options that affect color presentation syntax.
  */
 export interface ColorPresentationOptions {
-  /** Whether transparent hex colors use AARRGGBB byte order. */
+  /**
+   * Whether transparent hex colors use AARRGGBB byte order.
+   * @default false
+   */
   readonly useARGB?: boolean
 }
 
@@ -70,6 +73,7 @@ export interface RgbaColor {
  * Build common color presentations for hover text and copy commands.
  *
  * @param color - Resolved rgb()/rgba() color string.
+ * @param options - Byte order for transparent HEX output.
  * @returns Formatted color presentations, or null for unsupported input.
  */
 export function getColorPresentations(
@@ -88,6 +92,7 @@ export function getColorPresentations(
  * Build common color presentations from numeric RGBA channel values.
  *
  * @param color - Numeric RGBA channel values.
+ * @param options - Byte order for transparent HEX output.
  * @returns Formatted color presentations.
  */
 export function getColorPresentationsFromRgba(
@@ -179,6 +184,7 @@ function formatAlpha(alpha: number): string {
  * Format RGBA channels as a hex color.
  *
  * @param color - RGBA channel values.
+ * @param options - Whether alpha precedes the RGB bytes.
  * @returns Hex color string, including alpha when alpha is below 1.
  */
 function formatHex(

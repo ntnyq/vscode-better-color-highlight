@@ -22,9 +22,24 @@ import { createReferenceLocator, formatReferenceChain } from './reference-chain'
  * Copy command identifiers keyed by presentation format.
  */
 const COPY_COMMANDS = {
+  /**
+   * Copy the displayed HEX value to the clipboard.
+   */
   hex: 'color-highlight.copyColorAsHex',
+
+  /**
+   * Copy the displayed HSL value to the clipboard.
+   */
   hsl: 'color-highlight.copyColorAsHsl',
+
+  /**
+   * Copy the displayed OKLCH value to the clipboard.
+   */
   oklch: 'color-highlight.copyColorAsOklch',
+
+  /**
+   * Copy the displayed RGB value to the clipboard.
+   */
   rgb: 'color-highlight.copyColorAsRgb',
 } as const
 
@@ -32,22 +47,58 @@ const COPY_COMMANDS = {
  * Replace command identifiers keyed by presentation format.
  */
 const REPLACE_COMMANDS = {
+  /**
+   * Replace the source range with the HEX presentation.
+   */
   hex: 'color-highlight.replaceColorAsHex',
+
+  /**
+   * Replace the source range with the HSL presentation.
+   */
   hsl: 'color-highlight.replaceColorAsHsl',
+
+  /**
+   * Replace the source range with the OKLCH presentation.
+   */
   oklch: 'color-highlight.replaceColorAsOklch',
+
+  /**
+   * Replace the source range with the RGB presentation.
+   */
   rgb: 'color-highlight.replaceColorAsRgb',
 } as const
 
+/**
+ * Command invoked by both opacity controls with opposite alpha deltas.
+ */
 const ADJUST_ALPHA_COMMAND = 'color-highlight.adjustColorAlpha'
+
+/**
+ * Command identifiers allowed in trusted color hover Markdown.
+ */
 export const COLOR_HOVER_COMMANDS = [
   ...Object.values(COPY_COMMANDS),
   ...Object.values(REPLACE_COMMANDS),
   ADJUST_ALPHA_COMMAND,
 ]
+
+/**
+ * Non-breaking space that preserves column alignment inside inline code.
+ */
 const HOVER_COLUMN_PAD = '\u00A0'
+
+/**
+ * Maximum completed document revisions retained before evicting the oldest.
+ */
 const MAX_COLOR_HOVER_MATCH_CACHE_SIZE = 32
 
+/**
+ * Minimal cancellation state required by the hover lookup.
+ */
 interface CancellationLike {
+  /**
+   * Whether to abandon the request and skip caching its results.
+   */
   readonly isCancellationRequested: boolean
 }
 
@@ -60,9 +111,14 @@ export type ColorHoverMatchCache = Map<string, ColorMatch[]>
  * Hover data for a detected color under the cursor.
  */
 export interface ColorHover {
+  /**
+   * Variable or token inputs captured while resolving this color.
+   */
   readonly references?: readonly ColorReference[]
 
-  /** Whether source-editing actions are safe for this match. */
+  /**
+   * Whether source-editing actions are safe for this match.
+   */
   readonly editMode?: ColorEditMode
 
   /**
@@ -80,7 +136,9 @@ export interface ColorHover {
    */
   readonly presentations: ColorPresentations
 
-  /** Language-specific source syntax used by editing adapters. */
+  /**
+   * Language-specific source syntax used by editing adapters.
+   */
   readonly sourceKind?: ColorSourceKind
 
   /**
@@ -181,6 +239,11 @@ export async function getColorHover(
 
 /**
  * Resolve color data for commands and hover independently of hover visibility.
+ *
+ * @param options - Document snapshot, lookup offset, and detector settings.
+ * @param includeReferences - Collect reference locations for hover links.
+ * @returns The innermost color at the offset, or null if unavailable or
+ *   cancelled.
  */
 export async function getColorAtOffset(
   options: ColorHoverOptions,
@@ -310,7 +373,8 @@ function cacheCompletedMatches(
 /**
  * Build markdown shown in the VS Code color hover.
  *
- * @param presentations - Color strings to display and copy.
+ * @param hover - Color strings, actions, and resolved references.
+ * @param definitionLink - Optional link builder for navigable definitions.
  * @returns Trusted markdown body with command links.
  */
 export function buildColorHoverMarkdown(
@@ -364,11 +428,13 @@ function getHoverValueWidth(hover: ColorHover): number {
 }
 
 /**
- * Format one hover row with a copy command link.
+ * Format one color row with copy and optional replacement links.
  *
  * @param label - Display label for the color format.
- * @param value - Color value shown and copied.
- * @param command - Copy command invoked by the link.
+ * @param format - Key selecting the copy and replacement commands.
+ * @param value - Unpadded value shown and passed to the commands.
+ * @param hover - Source range and edit permissions for this match.
+ * @param valueWidth - Width of the widest value in the hover.
  * @returns Markdown row for one color presentation.
  */
 function formatPresentationLine(
@@ -398,7 +464,7 @@ function formatPresentationLine(
 }
 
 /**
- * Whether generic replacement and alpha controls are safe for this source.
+ * Whether alpha edits are allowed for this source, including native syntax.
  */
 function canEditColor(hover: ColorHover): boolean {
   return hover.editMode !== 'read-only'
@@ -436,6 +502,7 @@ function formatHoverValue(value: string, width: number): string {
  * Format alpha controls with decrement and increment command links.
  *
  * @param hover - Current hover data.
+ * @param valueWidth - Width used to align the action links across rows.
  * @returns Markdown row for alpha actions.
  */
 function formatAlphaLine(hover: ColorHover, valueWidth: number): string {
@@ -462,11 +529,11 @@ function formatAlphaLine(hover: ColorHover, valueWidth: number): string {
 }
 
 /**
- * Build a VS Code command URI that passes the color value as a single argument.
+ * Build a VS Code command URI with one serialized argument.
  *
  * @param command - Command identifier to invoke.
- * @param value - Color string to pass to the command.
- * @returns Encoded command URI for Markdown links.
+ * @param payload - Color string or edit arguments passed to the command.
+ * @returns Encoded command URI suitable for a Markdown link.
  */
 function buildCommandLink(command: string, payload: unknown): string {
   // Markdown link delimiters are left untouched by encodeURIComponent.

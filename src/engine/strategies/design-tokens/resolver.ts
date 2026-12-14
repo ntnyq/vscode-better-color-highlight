@@ -6,13 +6,34 @@ import type {
 import { resolveDtcgColor } from './color'
 import type { DesignTokenEntry, ParsedDesignTokenDocument } from './types'
 
+/**
+ * Parsed token document and path index used during alias traversal.
+ */
 export interface DesignTokenSource {
+  /**
+   * Source-independent representation of the token tree and its entries.
+   */
   readonly document: ParsedDesignTokenDocument
+
+  /**
+   * Document identifier used for cycle detection and relative references.
+   */
   readonly filePath: string
+
+  /**
+   * Original snapshot when source coordinates or navigation need validation.
+   */
   readonly sourceText?: string
+
+  /**
+   * Tokens by semantic path, with null marking a duplicate path.
+   */
   readonly tokenIndex: ReadonlyMap<string, DesignTokenEntry | null>
 }
 
+/**
+ * Resolved alias result retaining the defining token when the target has one.
+ */
 export type ResolvedDesignToken = {
   readonly type?: string
   readonly value: unknown
@@ -26,16 +47,30 @@ export type ResolvedDesignToken = {
   | { readonly kind: 'value' }
 )
 
+/**
+ * Path lookup that distinguishes a missing token from duplicate definitions.
+ */
 export type DesignTokenLookup =
   | { readonly status: 'found'; readonly token: DesignTokenEntry }
   | { readonly status: 'ambiguous' }
   | { readonly status: 'missing' }
 
+/**
+ * Whole-value brace alias with the enclosed token path as a named capture.
+ */
 const CURLY_REFERENCE_REGEX = /^\{(?<path>[^{}]+)\}$/u
+
+/**
+ * Maximum reference depth shared by local and cross-file alias traversal.
+ */
 export const MAX_DESIGN_TOKEN_REFERENCE_DEPTH = 32
 
 /**
  * Create an indexed token source shared by color and definition resolution.
+ *
+ * @param document - Parsed tree and entries from one source snapshot.
+ * @param filePath - Path or URI, empty for an anonymous local source.
+ * @returns A path index that records duplicate definitions as ambiguous.
  */
 export function createDesignTokenSource(
   document: ParsedDesignTokenDocument,
@@ -56,6 +91,11 @@ export function createDesignTokenSource(
 
 /**
  * Resolve all locally addressable color tokens in a parsed document.
+ *
+ * @param document - Parsed document containing the tokens and all local
+ *   targets.
+ * @param locateReference - Optional callback for collecting hover coordinates.
+ * @returns Read-only matches for successfully resolved color tokens.
  */
 export function resolveLocalDesignTokenColors(
   document: ParsedDesignTokenDocument,
@@ -81,6 +121,14 @@ export function resolveLocalDesignTokenColors(
   return matches
 }
 
+/**
+ * Only expose references for successfully resolved, read-only color tokens.
+ *
+ * @param token - Original entry supplying the range to highlight.
+ * @param resolved - Result of following the entry's references.
+ * @returns A match at the original expression, or null for an invalid or
+ *   non-color target.
+ */
 export function toDesignTokenMatch(
   token: DesignTokenEntry,
   resolved: ResolvedDesignToken | null,
@@ -101,6 +149,14 @@ export function toDesignTokenMatch(
 
 /**
  * Resolve one token through references that remain in the current source.
+ *
+ * @param token - Starting token or current alias target.
+ * @param source - Indexed document containing the entire reference chain.
+ * @param resolving - Token identities already visited on the current branch.
+ * @param depth - Number of references followed so far, starting at zero.
+ * @param locateReference - Optional callback for collecting hover coordinates.
+ * @returns The resolved value, or null for a cycle, invalid alias, or depth
+ *   overflow.
  */
 export function resolveLocalDesignToken(
   token: DesignTokenEntry,
@@ -166,6 +222,13 @@ export function resolveLocalDesignToken(
 
 /**
  * Resolve one local pointer to either a token or a plain document value.
+ *
+ * @param source - Indexed document containing the pointer target.
+ * @param pointer - Decoded JSON Pointer segments.
+ * @param resolving - Token identities already visited on this branch.
+ * @param depth - Reference depth including this pointer.
+ * @param locateReference - Optional callback for collecting hover coordinates.
+ * @returns The addressed token or raw value, or null for an unresolved target.
  */
 export function resolveLocalDesignTokenPointer(
   source: DesignTokenSource,
@@ -197,6 +260,11 @@ export function resolveLocalDesignTokenPointer(
 
 /**
  * Find a token using the source's shared semantic path index.
+ *
+ * @param source - Indexed token document.
+ * @param path - Semantic path segments with group roots already normalized.
+ * @returns The unique entry or a status identifying a missing or ambiguous
+ *   path.
  */
 export function findDesignToken(
   source: DesignTokenSource,
@@ -213,6 +281,10 @@ export function findDesignToken(
 
 /**
  * Parse an exact complete-token curly reference.
+ *
+ * @param value - Token value before alias resolution.
+ * @returns Dot-separated path segments, or null unless the entire value is a
+ *   brace alias.
  */
 export function getDesignTokenCurlyReferencePath(
   value: unknown,
@@ -226,6 +298,10 @@ export function getDesignTokenCurlyReferencePath(
 
 /**
  * Parse an RFC 6901 pointer encoded as a URI fragment.
+ *
+ * @param reference - Fragment including its leading hash sign.
+ * @returns Decoded segments, an empty array for the root, or null for invalid
+ *   escapes or syntax.
  */
 export function parseDesignTokenPointer(reference: string): string[] | null {
   if (!reference.startsWith('#')) {
@@ -251,6 +327,10 @@ export function parseDesignTokenPointer(reference: string): string[] | null {
 
 /**
  * Return the semantic token path addressed by a `$value` or `$ref` pointer.
+ *
+ * @param pointer - Decoded segments from the document root.
+ * @returns Path without the terminal field and optional $root, or null for a
+ *   raw value pointer.
  */
 export function getDesignTokenPointerPath(
   pointer: readonly string[],
@@ -264,6 +344,11 @@ export function getDesignTokenPointerPath(
 
 /**
  * Navigate a plain document value with decoded pointer segments.
+ *
+ * @param root - Parsed JSON or YAML document tree.
+ * @param segments - Decoded property names or canonical array indices.
+ * @returns The addressed value with a separate flag distinguishing missing
+ *   paths from null values.
  */
 export function resolveDesignTokenPointerValue(
   root: unknown,
@@ -289,6 +374,18 @@ export function resolveDesignTokenPointerValue(
   return { found: true, value: current }
 }
 
+/**
+ * Apply the alias type and retain its path to the same target used for color
+ * resolution. A pointer to a raw value has no token definition to link to.
+ *
+ * @param token - Alias whose declared type must agree with its target.
+ * @param source - Document containing the alias expression.
+ * @param resolved - Target reached before applying the alias type.
+ * @param locate - Optional callback for recording the alias and target
+ *   locations.
+ * @returns A result with the effective type, or null for a missing target or
+ *   incompatible types.
+ */
 export function resolveDesignTokenAlias(
   token: DesignTokenEntry,
   source: DesignTokenSource,
@@ -317,6 +414,9 @@ export function resolveDesignTokenAlias(
   }
 }
 
+/**
+ * Use semantic paths for group roots and decoded JSON Pointer segments.
+ */
 function createTokenReference(
   token: DesignTokenEntry,
   source: DesignTokenSource,
@@ -336,6 +436,11 @@ function createTokenReference(
 
 /**
  * Create a cycle key that remains unique across source files.
+ *
+ * @param filePath - Identity of the containing document.
+ * @param path - Semantic token path, preserving individual segment boundaries.
+ * @returns A key for detecting repeated visits on the current resolution
+ *   branch.
  */
 export function createDesignTokenCycleKey(
   filePath: string,

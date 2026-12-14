@@ -3,13 +3,33 @@ import type { RgbaColor } from '../../../shared/color/presentation'
 import { FLUTTER_MATERIAL_COLOR_ARGB } from './material-colors'
 import { stripDartComments } from './scanner'
 
+/**
+ * Unsigned decimal integer with optional underscores between digits.
+ */
 const DART_INTEGER_LITERAL_REGEX = /^\d(?:_?\d)*$/u
+
+/**
+ * Unsigned decimal component with optional fraction, exponent, and digit
+ * separators.
+ */
 const DART_NUMBER_LITERAL_REGEX =
   /^(?:(?:\d(?:_?\d)*)(?:\.(?:\d(?:_?\d)*)?)?|\.(?:\d(?:_?\d)*))(?:e[+-]?\d(?:_?\d)*)?$/iu
+
+/**
+ * Complete Color constructor with a packed ARGB literal and optional trailing
+ * comma.
+ */
 const DART_COLOR_HEX_REGEX =
   /^Color\(\s*(?<hex>0[xX][a-fA-F0-9]{8})\s*,?\s*\)$/u
+
+/**
+ * Exact Colors member reference for lookup in the Flutter Material palette.
+ */
 const DART_MATERIAL_COLOR_REGEX = /^Colors\.(?<name>[_a-zA-Z][_a-zA-Z0-9]*)$/u
 
+/**
+ * Constructor form or Material reference used to choose a Dart presentation.
+ */
 export type DartColorSourceKind =
   | 'from'
   | 'fromARGB'
@@ -17,14 +37,33 @@ export type DartColorSourceKind =
   | 'hex'
   | 'material'
 
+/**
+ * Resolved channels and syntax details retained for Dart color edits.
+ */
 export interface ParsedDartColorSource {
+  /**
+   * RGB channels on the byte scale with normalized alpha.
+   */
   readonly color: RgbaColor
+
+  /**
+   * Whether Color.from specified ColorSpace.sRGB explicitly.
+   */
   readonly hasExplicitSrgbColorSpace: boolean
+
+  /**
+   * Original Dart expression form before conversion to RGBA.
+   */
   readonly kind: DartColorSourceKind
 }
 
 /**
  * Parse one exact supported Dart color expression.
+ *
+ * @param sourceText - Complete source span including the constructor or Colors
+ *   qualifier.
+ * @returns Channels and constructor style, or null for an unsupported
+ *   expression.
  */
 export function parseDartColorSource(
   sourceText: string,
@@ -42,6 +81,11 @@ export function parseDartColorSource(
 
 /**
  * Whether a CSS named-color range belongs to a Flutter Material reference.
+ *
+ * @param text - Dart source containing the candidate member.
+ * @param start - Start of the name after the expected Colors qualifier.
+ * @param end - Exclusive end of the member name.
+ * @returns Whether the qualified member exists in the Material palette.
  */
 export function isDartMaterialColorNameAt(
   text: string,

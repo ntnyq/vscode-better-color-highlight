@@ -11,12 +11,31 @@ import {
 } from '../shared/workspace/file-system'
 import { config } from './config'
 
+/**
+ * Workspace watcher pattern covering stylesheet and design token dependencies.
+ */
 const COLOR_DEPENDENCY_GLOB =
   '**/*.{css,json,jsonc,less,sass,scss,tokens,yaml,yml}'
+
+/**
+ * Extensions that can invalidate CSS or Sass variable resolution.
+ */
 const STYLESHEET_PATH_REGEX = /\.(?:css|less|sass|scss)$/iu
+
+/**
+ * Extensions watched when cross-file design token lookup is enabled.
+ */
 const TOKEN_PATH_REGEX = /\.(?:json|jsonc|tokens|yaml|yml)$/iu
+
+/**
+ * Recognized source files among configured dependency paths.
+ */
 const DEPENDENCY_FILE_PATH_REGEX =
   /\.(?:css|json|jsonc|less|sass|scss|tokens|yaml|yml)$/iu
+
+/**
+ * Quiet period in milliseconds before advancing the dependency revision.
+ */
 const DEPENDENCY_INVALIDATION_DEBOUNCE_MS = 100
 
 /**

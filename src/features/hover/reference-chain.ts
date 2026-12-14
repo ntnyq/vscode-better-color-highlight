@@ -5,10 +5,25 @@ import type {
 } from '../../engine/detection'
 import { basenameWorkspacePath } from '../../shared/workspace/file-system'
 
+/**
+ * Maximum reference rows across all branches of one hover. This leaves room
+ * for a full 32-edge DTCG chain while bounding branching CSS expressions.
+ */
 const MAX_VISIBLE_REFERENCES = 40
 
+/**
+ * Maximum UTF-16 length of a token name or filename before adding an ellipsis.
+ */
 const MAX_LABEL_LENGTH = 160
 
+/**
+ * Index each source at most once per scan. Only coordinates survive in the
+ * hover cache, so cached matches do not retain external document snapshots.
+ *
+ * @param documentPath - Default path or URI for local declarations.
+ * @param documentText - Source snapshot for the current document.
+ * @returns A locator that maps valid offsets to one-based source coordinates.
+ */
 export function createReferenceLocator(
   documentPath: string,
   documentText: string,
@@ -43,6 +58,14 @@ export function createReferenceLocator(
   }
 }
 
+/**
+ * Render aliases in resolution order and keep sibling inputs at the same level.
+ *
+ * @param references - Resolved inputs in source order.
+ * @param hex - Final color after evaluating all inputs.
+ * @param definitionLink - Optional link builder for a declaration location.
+ * @returns Markdown with the bounded reference tree and final HEX value.
+ */
 export function formatReferenceChain(
   references: readonly ColorReference[],
   hex: string,
@@ -90,6 +113,10 @@ export function formatReferenceChain(
   return `**Reference chain**\n\n${lines.join('  \n')}`
 }
 
+/**
+ * Keep arbitrary token keys and filenames inside a single inline code span
+ * in Markdown that also contains trusted command links and theme icons.
+ */
 function formatCodeLabel(value: string, suffix = ''): string {
   const label =
     value.length > MAX_LABEL_LENGTH

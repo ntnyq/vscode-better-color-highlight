@@ -23,6 +23,9 @@ export type {
   ResolveCssVarMatchOptions,
 }
 
+/**
+ * Default selectors for identifying trusted custom property declarations.
+ */
 const DEFAULT_TRUSTED_CSS_VAR_SELECTORS = [':root', 'html', 'body', ':host']
 
 /**

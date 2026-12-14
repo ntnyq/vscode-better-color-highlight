@@ -3,57 +3,197 @@ import { collectCssVarDeclarations } from '../css-vars/parser'
 import type { CssVarDeclaration } from '../css-vars/parser'
 import type { TailwindSourceRange, TailwindRangedValue } from './types'
 
+/**
+ * Custom property or namespace reset inside a Tailwind theme block.
+ */
 export interface TailwindThemeDeclaration extends TailwindRangedValue {
+  /**
+   * Whether the enclosing block allows aliases to ordinary CSS properties.
+   */
   readonly inline: boolean
+
+  /**
+   * Property identifier including any wildcard used for a namespace reset.
+   */
   readonly name: string
+
+  /**
+   * Document span of the property name before the colon.
+   */
   readonly nameRange: TailwindSourceRange
+
+  /**
+   * Whether the enclosing theme block carries the static modifier.
+   */
   readonly static: boolean
 }
 
+/**
+ * Top-level stylesheet import or reference with source positions.
+ */
 export interface TailwindThemeDirective {
+  /**
+   * Directive keyword that precedes the source specifier.
+   */
   readonly kind: 'import' | 'reference'
+
+  /**
+   * Full statement from the at-sign through the terminating semicolon.
+   */
   readonly range: TailwindSourceRange
+
+  /**
+   * Target path or package name without surrounding quotes or url().
+   */
   readonly specifier: string
+
+  /**
+   * Document range of the target text alone.
+   */
   readonly specifierRange: TailwindSourceRange
 }
 
+/**
+ * Theme declarations and dependency information extracted from one document.
+ */
 export interface ParsedTailwindThemeSource {
+  /**
+   * Ordinary custom properties outside theme blocks available to inline
+   * aliases.
+   */
   readonly customProperties: readonly CssVarDeclaration[]
+
+  /**
+   * Recognized import and reference statements in source order.
+   */
   readonly directives: readonly TailwindThemeDirective[]
+
+  /**
+   * Path or URI used to resolve relative dependencies and navigate to
+   * declarations.
+   */
   readonly filePath?: string
+
+  /**
+   * Whether a theme block, reference directive, or tailwindcss import indicates
+   * v4 syntax.
+   */
   readonly hasV4Signal: boolean
+
+  /**
+   * Original external stylesheet snapshot retained for definition navigation.
+   */
   readonly sourceText?: string
+
+  /**
+   * Properties from all supported theme blocks in cascade order.
+   */
   readonly themeDeclarations: readonly TailwindThemeDeclaration[]
 }
 
+/**
+ * Balanced theme rule with its body boundaries and modifiers.
+ */
 interface ThemeBlock {
+  /**
+   * Offset of the closing brace, excluded from the declaration scan.
+   */
   readonly bodyEnd: number
+
+  /**
+   * Offset immediately after the opening brace.
+   */
   readonly bodyStart: number
+
+  /**
+   * Whether the prelude requests inline theme values.
+   */
   readonly inline: boolean
+
+  /**
+   * Full rule from the at-sign through the closing brace.
+   */
   readonly range: TailwindSourceRange
+
+  /**
+   * Whether the prelude requests static theme variables.
+   */
   readonly static: boolean
 }
 
+/**
+ * First top-level delimiter found while scanning a CSS prelude.
+ */
 interface ScanBoundary {
+  /**
+   * Opening brace, terminating semicolon, or end of incomplete input.
+   */
   readonly kind: 'block' | 'statement' | 'unterminated'
+
+  /**
+   * Delimiter offset, or the text length for an unterminated prelude.
+   */
   readonly offset: number
 }
 
+/**
+ * Unwrapped directive target with offsets relative to the directive argument.
+ */
 interface RangedSpecifier {
+  /**
+   * Exclusive end of the target before any closing quote or parenthesis.
+   */
   readonly end: number
+
+  /**
+   * Target text extracted from a quoted string or url() expression.
+   */
   readonly specifier: string
+
+  /**
+   * Offset of the target text after whitespace and opening delimiters.
+   */
   readonly start: number
 }
 
+/**
+ * Tag metadata used to isolate embedded stylesheets from other markup.
+ */
 interface MarkupTag {
+  /**
+   * Whether the tag closes a previously opened element.
+   */
   readonly closing: boolean
+
+  /**
+   * Document offset immediately after the closing angle bracket.
+   */
   readonly end: number
+
+  /**
+   * Lowercase element name for case-insensitive tag comparisons.
+   */
   readonly name: string
+
+  /**
+   * Whether the tag ends with a self-closing slash.
+   */
   readonly selfClosing: boolean
 }
 
+/**
+ * Theme property names including the global and color namespace wildcards.
+ */
 const CUSTOM_PROPERTY_NAME_REGEX = /^--(?:\*|color-\*|[-\w]+)$/u
+
+/**
+ * File extensions that enable scanning of embedded style elements.
+ */
 const EMBEDDED_STYLE_FILE_REGEX = /\.(?:astro|html?|svelte|vue)$/iu
+
+/**
+ * Elements whose contents are skipped when searching for style tags.
+ */
 const RAW_TEXT_ELEMENT_NAMES = new Set([
   'iframe',
   'noembed',
@@ -66,6 +206,10 @@ const RAW_TEXT_ELEMENT_NAMES = new Set([
 
 /**
  * Whether a file can contain CSS inside markup-style `<style>` elements.
+ *
+ * @param filePath - Source path whose extension selects the markup scanner.
+ * @returns Whether to look for style elements before parsing the full source as
+ *   CSS.
  */
 export function isEmbeddedStyleFilePath(filePath: string): boolean {
   return EMBEDDED_STYLE_FILE_REGEX.test(filePath)
@@ -73,6 +217,10 @@ export function isEmbeddedStyleFilePath(filePath: string): boolean {
 
 /**
  * Parse the Tailwind theme constructs in one stylesheet source.
+ *
+ * @param text - Stylesheet or markup document in its original spelling.
+ * @param filePath - Optional path or URI used to recognize embedded styles.
+ * @returns Theme data with offsets relative to the full document.
  */
 export function parseTailwindThemeSource(
   text: string,

@@ -5,13 +5,27 @@ import { findDartColorConstructorRanges, skipDartTrivia } from './scanner'
 
 export * from './presentation'
 
+/**
+ * Candidate Flutter Colors members preceded by a source boundary.
+ */
 const DART_MATERIAL_COLOR_REFERENCE_REGEX =
   /(?<prefix>^|[^\w.])(?<source>Colors\.(?<name>[_a-zA-Z][_a-zA-Z0-9]*))/gu
+
+/**
+ * Color.from labels that also spell CSS color keywords.
+ */
 const DART_COLOR_FROM_COMPONENT_NAMES = new Set(['blue', 'green', 'red'])
+
+/**
+ * Locate whole RGB channel names before checking the enclosing Dart call.
+ */
 const DART_COLOR_FROM_COMPONENT_REGEX = /\b(?:blue|green|red)\b/gu
 
 /**
  * Detect supported Flutter and Dart color expressions.
+ *
+ * @param text - Dart document containing constructors or Material constants.
+ * @returns Matches in source order, including read-only Material references.
  */
 export function findDartColors(text: string): ColorMatch[] {
   const matches = [
@@ -23,6 +37,12 @@ export function findDartColors(text: string): ColorMatch[] {
 
 /**
  * Whether a CSS named-color range is Dart color syntax, not a color value.
+ *
+ * @param text - Dart document containing the candidate CSS keyword.
+ * @param start - Inclusive keyword offset.
+ * @param end - Exclusive keyword offset.
+ * @param componentNameStarts - Precomputed Color.from argument label positions.
+ * @returns Whether the Dart syntax already accounts for this keyword.
  */
 export function isDartColorSyntaxNameAt(
   text: string,
@@ -39,6 +59,9 @@ export function isDartColorSyntaxNameAt(
 
 /**
  * Find CSS named-color words used as `Color.from` component labels.
+ *
+ * @param text - Dart source to scan for Color.from calls.
+ * @returns Offsets of red, green, and blue labels followed by a colon.
  */
 export function findDartColorComponentNameStarts(
   text: string,

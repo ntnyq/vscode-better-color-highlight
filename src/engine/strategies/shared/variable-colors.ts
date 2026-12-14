@@ -1,8 +1,17 @@
 import type { CancellationSignal } from '../../detection'
 
 /**
- * Resolve each variable once, iteratively following aliases and caching failures.
+ * Resolve each variable once, iteratively following aliases and caching
+ * failures.
  * Work and memory are bounded by the number of definitions, including cycles.
+ *
+ * @param definitions - Raw expressions indexed by variable name.
+ * @param getAlias - Extract a target name when the normalized expression is an
+ *   alias.
+ * @param resolveLiteral - Try to resolve a literal using its variable name as a
+ *   hint.
+ * @param signal - Cancellation state shared across all chains.
+ * @returns Only successfully resolved names, or an empty map on cancellation.
  */
 export async function resolveVariableColors(
   definitions: ReadonlyMap<string, string>,

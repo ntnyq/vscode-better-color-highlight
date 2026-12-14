@@ -14,28 +14,96 @@ import type { CancellationSignal } from '../../detection'
 import type { CssVarDeclaration } from './parser'
 import { collectCssVarDeclarations } from './parser'
 
+/**
+ * Stylesheet extensions accepted as external custom property sources.
+ */
 const CSS_VAR_SOURCE_EXTENSIONS = new Set(['.css', '.scss', '.less'])
+
+/**
+ * Maximum source files selected across all configured paths in one scan.
+ */
 const MAX_CSS_VAR_SOURCE_FILES = 64
+
+/**
+ * Maximum size in bytes of an external stylesheet before reading its text.
+ */
 const MAX_CSS_VAR_SOURCE_FILE_SIZE = 512 * 1024
+
+/**
+ * Maximum stylesheet snapshots retained before evicting the oldest entry.
+ */
 const MAX_CSS_VAR_SOURCE_CACHE_SIZE = 256
 
+/**
+ * Cached stylesheet and metadata used to detect changes on disk or in an
+ * editor.
+ */
 interface CssVarSourceCacheEntry {
+  /**
+   * Editor version that supplied the text when the file was open.
+   */
   readonly documentVersion?: number
+
+  /**
+   * Identity of the open document, which changes when a file is reopened.
+   */
   readonly documentSession?: number
+
+  /**
+   * File modification timestamp in milliseconds at the last read.
+   */
   readonly mtimeMs: number
+
+  /**
+   * Size in bytes of the file or UTF-8 editor snapshot.
+   */
   readonly size: number
+
+  /**
+   * Source text retained for reuse while the metadata matches.
+   */
   readonly text: string
 }
 
+/**
+ * Search paths, trust rules, and read limits for external custom properties.
+ */
 export interface LoadCssVarSourceDeclarationsOptions {
+  /**
+   * Requesting document path or URI used to resolve relative sources.
+   */
   readonly filePath: string
+
+  /**
+   * Configured files, directories, and globs in lookup order.
+   */
   readonly paths: readonly string[]
+
+  /**
+   * Selectors whose properties may supply cross-file values.
+   */
   readonly trustedSelectors: readonly string[]
+
+  /**
+   * Optional reporter for skipped sources and read failures.
+   */
   readonly debug?: (message: string) => void
+
+  /**
+   * Cancellation shared by source discovery and file reads.
+   */
   readonly signal?: CancellationSignal
+
+  /**
+   * Optional limit on distinct workspace paths claimed by the scan.
+   */
   readonly workspaceReadBudget?: WorkspaceReadBudget
 }
 
+/**
+ * Stylesheet snapshots keyed by source path and checked against current
+ * metadata.
+ */
 const cssVarSourceTextCache = new Map<string, CssVarSourceCacheEntry>()
 
 /**
@@ -156,6 +224,8 @@ function resolveCssVarSourcePath(filePath: string, sourcePath: string): string {
  * @param baseFilePath - Current document file path or URI
  * @param sourcePath - Configured source path
  * @param debug - Optional debug logger
+ * @param workspaceReadBudget - Shared allowance for probing configured paths
+ * @param signal - Cancellation state of the current scan
  * @returns Candidate source file paths
  */
 async function expandCssVarSourcePath(
@@ -202,6 +272,7 @@ async function expandCssVarSourcePath(
  *
  * @param dirPath - Directory path or URI
  * @param debug - Optional debug logger
+ * @param signal - Cancellation state of the current scan
  * @returns Matching CSS, SCSS, and Less files
  */
 async function collectDirectoryCssVarSourceFilePaths(
@@ -231,6 +302,8 @@ async function collectDirectoryCssVarSourceFilePaths(
  *
  * @param filePath - Source file path or URI
  * @param debug - Optional debug logger
+ * @param workspaceReadBudget - Shared allowance for distinct source paths
+ * @param signal - Cancellation state of the current scan
  * @returns File text, or null when skipped/unreadable
  */
 async function readCachedCssVarSourceFile(

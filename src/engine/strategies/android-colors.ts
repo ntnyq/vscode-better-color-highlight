@@ -17,12 +17,24 @@ import {
   type StaticCall,
 } from './shared/static-call'
 
+/**
+ * Candidate Android and Compose Color calls, including qualified names.
+ */
 const ANDROID_CALL =
   /(?:androidx\.compose\.ui\.graphics\.|android\.graphics\.)?Color(?:\.(?:hsl|hsv|rgb|argb|parseColor))?\s*\(/gu
+
+/**
+ * Floating-point tolerance on the byte scale for detecting alpha-only picker
+ * edits.
+ */
 const PICKER_CHANNEL_EPSILON = Number.EPSILON * 255
 
 /**
  * Detect literal Compose constructors and Android framework color factories.
+ *
+ * @param text - Kotlin or Java source to scan.
+ * @param context - Language settings used to select comment syntax.
+ * @returns Editable native color calls with fully resolved arguments.
  */
 export function findAndroidColors(
   text: string,
@@ -60,6 +72,11 @@ export function findAndroidColors(
 
 /**
  * Parse only explicit numeric overloads; never execute project expressions.
+ *
+ * @param source - Complete color constructor or factory call.
+ * @param languageId - Kotlin by default, with nested block comments disabled
+ *   for Java.
+ * @returns Channels and source formatters, or null for an unsupported call.
  */
 export function parseAndroidColor(
   source: string,

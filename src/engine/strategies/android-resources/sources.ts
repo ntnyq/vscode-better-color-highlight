@@ -16,26 +16,68 @@ import {
   type AndroidResourceDocument,
 } from './parser'
 
+/**
+ * Resource root and immediate subdirectory inferred from an XML path.
+ */
 export interface AndroidResourceLocation {
+  /**
+   * Path or URI of the enclosing res directory.
+   */
   readonly root: string
+
+  /**
+   * Resource directory name including qualifiers, such as values-night.
+   */
   readonly directory: string
 }
 
+/**
+ * Unique unqualified declaration and the snapshot used to locate it.
+ */
 export interface AndroidColorSource extends AndroidColorDeclaration {
+  /**
+   * Path or URI of the defining values file.
+   */
   readonly filePath: string
+
+  /**
+   * Full XML snapshot used to validate the navigation target.
+   */
   readonly text: string
 }
 
+/**
+ * Maximum candidate XML files in a complete resource index.
+ */
 const MAX_RESOURCE_FILES = 64
+
+/**
+ * Maximum values and color directories inspected under one resource root.
+ */
 const MAX_RESOURCE_DIRECTORIES = 64
+
+/**
+ * Maximum entries per directory listing before filtering by name.
+ */
 const MAX_DIRECTORY_ENTRIES = 4096
+
+/**
+ * Maximum UTF-8 size in bytes of an XML document used for navigation.
+ */
 export const MAX_ANDROID_RESOURCE_FILE_SIZE = 512 * 1024
+
+/**
+ * Supported Android resource directory names with optional qualifiers.
+ */
 const RESOURCE_DIRECTORY =
   /^(?:anim|animator|color|drawable|font|interpolator|layout|menu|mipmap|navigation|transition|values|xml)(?:-[\w-]+)?$/u
 
 /**
  * Infer exactly one resource root from an XML file directly inside res/type.
  * No Gradle, source-set, dependency, or other module discovery is performed.
+ *
+ * @param filePath - Path or URI of the requesting XML file.
+ * @returns The resource root and directory, or null for an unsupported path.
  */
 export function getAndroidResourceLocation(
   filePath: string,
@@ -57,6 +99,13 @@ export function getAndroidResourceLocation(
  * means edits, closes, creates, deletes, and renamed qualifiers take effect on
  * the next navigation request. Open document contents take precedence on disk.
  * A null entry blocks duplicate, qualified, and state-list resource names.
+ *
+ * @param text - Current editor snapshot, including unsaved changes.
+ * @param document - Resources parsed from the current snapshot.
+ * @param filePath - Current XML file path or URI.
+ * @param location - Resource directory and root inferred from the path.
+ * @param context - Workspace permissions, cancellation, and shared read budget.
+ * @returns The complete name index, or null when the scan cannot finish safely.
  */
 export async function loadAndroidColorSources(
   text: string,

@@ -1,3 +1,7 @@
+/**
+ * Supported CSS math names at an identifier boundary just before an opening
+ * parenthesis.
+ */
 const MATH_FUNCTION_HEAD_REGEX =
   /(?:^|[^-\w])(?:calc|min|max|clamp|round|mod|rem|abs|sign|sin|cos|tan|asin|acos|atan|atan2|pow|sqrt|hypot|log|exp)$/iu
 
@@ -6,6 +10,10 @@ const MATH_FUNCTION_HEAD_REGEX =
  * Scan each prefix only once, with constant memory even for unclosed input.
  * Declaration boundaries recover after incomplete calculations while nested
  * parentheses, comments, and quoted invalid operands stay inside the math.
+ *
+ * @param text - Source snapshot used for every offset query.
+ * @returns A stateful predicate that must be called in nondecreasing offset
+ *   order.
  */
 export function createCssMathContextChecker(
   text: string,

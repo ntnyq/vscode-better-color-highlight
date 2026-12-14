@@ -8,6 +8,11 @@ import type { ColorContrastEvaluation } from './types'
 
 /**
  * Evaluate composited foreground contrast when the background is opaque.
+ *
+ * @param foreground - Text color to composite over the background.
+ * @param background - Canvas color behind the text.
+ * @returns Unrounded contrast and WCAG results, or an indeterminate result for
+ *   a translucent background.
  */
 export function evaluateColorContrast(
   foreground: RgbaColor,

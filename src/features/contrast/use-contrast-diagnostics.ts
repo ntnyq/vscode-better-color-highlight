@@ -18,10 +18,16 @@ import {
 } from './diagnostics'
 import { findContrastPairs } from './find-contrast-pairs'
 
+/**
+ * Delay in milliseconds before recomputing diagnostics after a change.
+ */
 const DIAGNOSTIC_DEBOUNCE_MS = 200
 
 /**
  * Maintain opt-in low-contrast diagnostics for currently open documents.
+ *
+ * @param dependencyRevision - Reactive revision that triggers a new check when
+ *   external colors change.
  */
 export function useContrastDiagnostics(
   dependencyRevision: Readonly<Ref<number>>,

@@ -1,46 +1,177 @@
 import { parseCssDeclarationValue } from '../../../shared/css/declaration'
 import type { ColorSourceRange } from '../../definition/types'
 
+/**
+ * Custom property declaration for one member of a rule's selector list.
+ */
 export interface CssVarDeclaration {
+  /**
+   * Enclosing at-rule preludes ordered from outermost to innermost.
+   */
   readonly atRuleContext: readonly string[]
+
+  /**
+   * Custom property identifier including the leading double hyphen.
+   */
   readonly name: string
+
+  /**
+   * Trimmed expression with any terminal priority annotation removed.
+   */
   readonly value: string
+
+  /**
+   * Selector list member assigned to this copy of the declaration.
+   */
   readonly selector: string
+
+  /**
+   * Normalized selector used to check the trusted selector list.
+   */
   readonly normalizedSelector: string
+
+  /**
+   * All normalized selectors from the original rule, in source order.
+   */
   readonly selectorContext: readonly string[]
+
+  /**
+   * Cascade tie-breaker for declarations with the same context and priority.
+   */
   readonly sourceOrder: number
+
+  /**
+   * Path or URI of the stylesheet that declares the property.
+   */
   readonly filePath?: string
+
+  /**
+   * Optional stylesheet snapshot for reference locations and navigation.
+   */
   readonly sourceText?: string
+
+  /**
+   * Whether the declaration has a terminal !important annotation.
+   */
   readonly isImportant: boolean
+
+  /**
+   * Whether the normalized selector occurs in the trusted selector list.
+   */
   readonly isTrusted: boolean
+
+  /**
+   * Document range of the property name, excluding the colon.
+   */
   readonly nameRange: ColorSourceRange
+
+  /**
+   * Document span of the trimmed expression without the priority annotation.
+   */
   readonly valueRange: ColorSourceRange
 }
 
+/**
+ * Selector and enclosing at-rules in effect at a CSS source position.
+ */
 export interface CssSourceContext {
+  /**
+   * Enclosing at-rule preludes in nesting order.
+   */
   readonly atRuleContext: readonly string[]
+
+  /**
+   * Current selector prelude, empty outside a style rule.
+   */
   readonly selector: string
+
+  /**
+   * Normalized text of the current selector prelude.
+   */
   readonly normalizedSelector: string
+
+  /**
+   * Normalized members of the full selector list used for cascade lookup.
+   */
   readonly selectorContext: readonly string[]
 }
 
+/**
+ * Source identity and parsing rules for collecting custom properties.
+ */
 export interface CollectCssVarDeclarationOptions {
+  /**
+   * Path or URI to attach to declarations for navigation.
+   */
   readonly filePath?: string
+
+  /**
+   * Selectors allowed to supply cross-file variable values.
+   */
   readonly trustedSelectors: readonly string[]
+
+  /**
+   * Attach the original stylesheet snapshot to each declaration.
+   * @default false
+   */
   readonly includeSourceText?: boolean
+
+  /**
+   * Initial cascade order when continuing a scan across stylesheets.
+   * @default 0
+   */
   readonly sourceOrderOffset?: number
+
+  /**
+   * Collect properties outside selector blocks under a synthetic selector.
+   * @default false
+   */
   readonly includeTopLevelDeclarations?: boolean
+
+  /**
+   * Selector assigned to top-level properties when collection is enabled.
+   * @default ':root'
+   */
   readonly topLevelSelector?: string
 }
 
+/**
+ * Complete custom property identifier supported by the declaration scanner.
+ */
 const CSS_VAR_NAME_REGEX = /^--[-\w]+$/u
 
+/**
+ * State used to split a selector list only at top-level commas.
+ */
 interface CssSelectorListScanState {
+  /**
+   * Text accumulated for the current selector.
+   */
   current: string
+
+  /**
+   * Active string delimiter, absent outside quoted text.
+   */
   quote: '"' | "'" | undefined
+
+  /**
+   * Whether the preceding backslash escapes the next character.
+   */
   isEscaped: boolean
+
+  /**
+   * Unclosed square brackets around attribute selectors.
+   */
   bracketDepth: number
+
+  /**
+   * Unclosed parentheses around selector function arguments.
+   */
   parenDepth: number
+
+  /**
+   * Completed selector list members in source order.
+   */
   selectors: string[]
 }
 
@@ -477,6 +608,7 @@ function createCssSourceContext(
  * Scan a rule body or declaration segment for custom property declarations.
  *
  * @param body - CSS declaration text
+ * @param bodyStart - Document offset corresponding to the start of the body
  * @returns Parsed custom property name/value pairs
  */
 function scanCssVarDeclarations(

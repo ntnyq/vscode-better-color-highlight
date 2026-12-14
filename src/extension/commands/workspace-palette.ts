@@ -20,11 +20,24 @@ import type {
 } from '../../features/workspace-palette/types'
 import { config } from '../config'
 
+/**
+ * Complete selection for a foreground-on-background contrast check.
+ */
 interface ContrastColorPair {
+  /**
+   * Color behind the selected foreground.
+   */
   readonly background: ContrastColorSelection
+
+  /**
+   * Text color evaluated against the background.
+   */
   readonly foreground: ContrastColorSelection
 }
 
+/**
+ * Outcome of choosing a pair, distinguishing back navigation from cancellation.
+ */
 type ContrastColorPairSelection =
   | { readonly kind: 'back' }
   | { readonly kind: 'cancel' }
@@ -61,6 +74,9 @@ export async function showWorkspacePalette(): Promise<void> {
 
 /**
  * Validate contrast command input before starting the selection workflow.
+ *
+ * @param input - Optional preselected colors and an existing palette for
+ *   choosing missing colors.
  */
 export async function checkWorkspaceColorContrast(
   input: ContrastCommandInput = {},

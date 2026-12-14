@@ -30,30 +30,84 @@ import type { DesignTokenSource, ResolvedDesignToken } from './resolver'
 import type { DesignTokenEntry, ParsedDesignTokenDocument } from './types'
 import { parseYamlDesignTokenDocument } from './yaml-document'
 
+/**
+ * Parsed external token document and the metadata used to validate it.
+ */
 interface CachedDocument {
+  /**
+   * Indexed tokens and original text from one successful read.
+   */
   readonly source: DesignTokenSource
+
+  /**
+   * Serialized editor session, version, file timestamp, and byte size.
+   */
   readonly signature: string
 }
 
+/**
+ * Document and JSON Pointer identified by a token reference.
+ */
 interface ReferenceTarget {
+  /**
+   * Resolved path or URI, including the current file for local pointers.
+   */
   readonly filePath: string
+
+  /**
+   * Decoded path segments from the reference fragment.
+   */
   readonly pointer: readonly string[]
 }
 
+/**
+ * Optional tracing, cancellation, and read limits shared by alias lookups.
+ */
 interface DesignTokenResolutionOptions {
+  /**
+   * Collect source positions only during hover detection.
+   */
   readonly locateReference?: ReferenceLocator
 
+  /**
+   * Stop traversing aliases when the caller cancels detection.
+   */
   readonly signal?: CancellationSignal
+
+  /**
+   * Shared dependency limit across all aliases in this document.
+   */
   readonly workspaceReadBudget?: WorkspaceReadBudget
 }
 
+/**
+ * Inputs for resolving colors in a document with external token references.
+ */
 export interface ResolveDesignTokenColorsOptions extends DesignTokenResolutionOptions {
+  /**
+   * Path or URI of the referring document, used to resolve relative paths.
+   */
   readonly filePath: string
 }
 
+/**
+ * Maximum size in bytes of a referenced token document.
+ */
 const MAX_EXTERNAL_FILE_SIZE = 512 * 1024
+
+/**
+ * Default allowance for distinct external documents per resolution request.
+ */
 const MAX_EXTERNAL_FILES_PER_REQUEST = 64
+
+/**
+ * Maximum number of parsed external documents retained between requests.
+ */
 const MAX_DOCUMENT_CACHE_SIZE = 256
+
+/**
+ * File extensions eligible for external JSON, JSONC, or YAML token parsing.
+ */
 const SUPPORTED_EXTENSIONS = new Set([
   '.json',
   '.jsonc',
@@ -61,10 +115,20 @@ const SUPPORTED_EXTENSIONS = new Set([
   '.yaml',
   '.yml',
 ])
+
+/**
+ * Parsed token snapshots keyed by canonical workspace path identity.
+ */
 const documentCache = new Map<string, CachedDocument>()
 
 /**
  * Resolve local and trusted relative external references for one document.
+ *
+ * @param document - Parsed entries in the requesting document.
+ * @param options - Source identity, optional reference tracing, and shared read
+ *   limits.
+ * @returns Read-only matches at token expressions, or an empty list on
+ *   cancellation.
  */
 export async function resolveDesignTokenColors(
   document: ParsedDesignTokenDocument,
@@ -108,6 +172,14 @@ export async function resolveDesignTokenColors(
 
 /**
  * Resolve a token through local and relative external references.
+ *
+ * @param token - Entry whose alias or literal value should be resolved.
+ * @param source - Document used as the base for relative references.
+ * @param resolving - File and token identities already on this branch.
+ * @param depth - Number of references followed from the initial token.
+ * @param options - Tracing, cancellation, and read budget for the entire chain.
+ * @returns The target token or raw value, or null if the chain cannot be
+ *   resolved.
  */
 export async function resolveExternalDesignToken(
   token: DesignTokenEntry,
@@ -222,6 +294,12 @@ function getReferenceTarget(
 
 /**
  * Load and cache one bounded supported external token document.
+ *
+ * @param filePath - Path or URI of the referenced document.
+ * @param workspaceReadBudget - Shared allowance for distinct dependency paths.
+ * @param signal - Cancellation state of the current lookup.
+ * @returns Indexed source text and tokens, or null if unavailable, skipped, or
+ *   cancelled.
  */
 export async function loadDesignTokenDocument(
   filePath: string,

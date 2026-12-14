@@ -2,18 +2,43 @@ import { getColorPresentations } from '../../shared/color/presentation'
 import type { ColorPresentations } from '../../shared/color/presentation'
 import type { WorkspaceColorOccurrence, WorkspacePaletteResult } from './types'
 
+/**
+ * File counts and truncation flags carried from scanning into the grouped
+ * result.
+ */
 type WorkspaceScanStats = Omit<WorkspacePaletteResult, 'groups'>
 
+/**
+ * Maximum distinct resolved colors retained across the entire workspace scan.
+ */
 export const MAX_PALETTE_COLOR_COUNT = 1024
 
+/**
+ * Accumulator for one color before occurrences are sorted for display.
+ */
 interface MutableWorkspaceColorGroup {
+  /**
+   * Resolved rgb() or rgba() string used as the grouping key.
+   */
   readonly color: string
+
+  /**
+   * Unique source locations collected for this color.
+   */
   readonly occurrences: WorkspaceColorOccurrence[]
+
+  /**
+   * Display and copy formats calculated once per group.
+   */
   readonly presentations: ColorPresentations
 }
 
 /**
  * Group unique valid occurrences by color and sort groups by frequency.
+ *
+ * @param occurrences - Source matches retained by the scanner.
+ * @param stats - File counts and limits reached during scanning.
+ * @returns Groups ordered by decreasing frequency, then by color string.
  */
 export function groupWorkspaceColorOccurrences(
   occurrences: readonly WorkspaceColorOccurrence[],

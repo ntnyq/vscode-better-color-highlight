@@ -1,6 +1,9 @@
 /* oxlint-disable eslint/complexity -- Host-language lexer states are explicit. */
 import type { ContrastRange } from './types'
 
+/**
+ * Language identifiers eligible for embedded style and attribute scanning.
+ */
 export const MARKUP_LANGUAGES = new Set([
   'astro',
   'htm',
@@ -12,44 +15,127 @@ export const MARKUP_LANGUAGES = new Set([
   'vue',
 ])
 
+/**
+ * Quoted attribute with separate spans for the full assignment and its
+ * contents.
+ */
 export interface StaticAttribute extends ContrastRange {
+  /**
+   * Lowercase attribute name used to recognize class and style values.
+   */
   readonly name: string
+
+  /**
+   * Offset of the closing quote, excluded from the attribute value.
+   */
   readonly valueEnd: number
+
+  /**
+   * Document offset immediately after the opening quote.
+   */
   readonly valueStart: number
 }
 
+/**
+ * Embedded stylesheet range excluding the surrounding style tags.
+ */
 export interface StyleRegion extends ContrastRange {
+  /**
+   * Prefix for rule identifiers derived from an embedded stylesheet.
+   */
   readonly contextPrefix: 'style'
 }
 
+/**
+ * Candidate attribute and stylesheet regions for contrast analysis.
+ */
 export interface MarkupContexts {
+  /**
+   * Quoted attributes collected outside skipped host expressions.
+   */
   readonly attributes: readonly StaticAttribute[]
+
+  /**
+   * Contents of recognized style elements in document coordinates.
+   */
   readonly styles: readonly StyleRegion[]
 }
 
+/**
+ * Lexical context for skipping JavaScript expressions embedded in markup.
+ */
 interface JsLikeScanState {
+  /**
+   * Whether a slash may begin a regular expression at this position.
+   */
   canStartRegex: boolean
+
+  /**
+   * Stack identifying control headers and ordinary parenthesized expressions.
+   */
   readonly parenthesisContexts: ParenthesisContext[]
+
+  /**
+   * Control header expected at the next opening parenthesis, or null for an
+   * ordinary expression.
+   */
   pendingControlParenthesis:
     | 'control'
     | 'for-await-header'
     | 'for-header'
     | null
+
+  /**
+   * Whether the next identifier follows member access and should be treated as
+   * a property name.
+   */
   previousSignificantToken: 'member-access' | 'other'
 }
 
+/**
+ * State for recognizing the contextual of operator inside a for loop header.
+ */
 interface ForHeaderContext {
+  /**
+   * Nesting depth of braces and square brackets in the current header.
+   */
   delimiterDepth: number
+
+  /**
+   * Whether a top-level semicolon has identified a traditional for loop.
+   */
   hasClassicSemicolon: boolean
+
+  /**
+   * Whether a potential binding has appeared before the iteration operator.
+   */
   hasLhsToken: boolean
+
+  /**
+   * Whether the top-level of operator has already been consumed.
+   */
   hasSeparator: boolean
+
+  /**
+   * Discriminator for a loop header on the parenthesis stack.
+   */
   readonly kind: 'for-header'
 }
 
+/**
+ * Meaning of an opening parenthesis used to interpret a slash after its closing
+ * delimiter.
+ */
 type ParenthesisContext = 'control' | 'normal' | ForHeaderContext
 
+/**
+ * Declaration keywords that alone do not establish a loop binding.
+ */
 const FOR_DECLARATION_KEYWORDS = new Set(['const', 'let', 'var'])
 
+/**
+ * Keywords introducing a parenthesized control header before a statement.
+ */
 const CONTROL_STATEMENT_KEYWORDS = new Set([
   'catch',
   'for',
@@ -59,6 +145,9 @@ const CONTROL_STATEMENT_KEYWORDS = new Set([
   'with',
 ])
 
+/**
+ * Keywords after which a slash may start a regular expression literal.
+ */
 const REGEX_PREFIX_KEYWORDS = new Set([
   'await',
   'case',
@@ -75,6 +164,10 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   'yield',
 ])
 
+/**
+ * Elements whose contents are skipped to avoid treating embedded text as
+ * markup.
+ */
 const RAW_TEXT_ELEMENT_NAMES = new Set([
   'iframe',
   'noembed',
@@ -87,6 +180,11 @@ const RAW_TEXT_ELEMENT_NAMES = new Set([
 
 /**
  * Collect static markup attributes and style regions while skipping host code.
+ *
+ * @param text - Unmodified markup document used for all returned ranges.
+ * @param languageId - Host language that determines which embedded expressions
+ *   to skip.
+ * @returns Quoted attributes and embedded CSS regions in document coordinates.
  */
 export function collectStaticMarkupContexts(
   text: string,
@@ -486,10 +584,28 @@ function skipRegexLiteral(text: string, start: number): number {
   return text.length
 }
 
+/**
+ * Tag name, direction, and attributes captured by the markup scanner.
+ */
 interface ParsedTag {
+  /**
+   * Quoted attributes found while skipping embedded host expressions.
+   */
   readonly attributes: readonly StaticAttribute[]
+
+  /**
+   * Offset immediately after the closing angle bracket.
+   */
   readonly end: number
+
+  /**
+   * Whether the tag begins with a closing slash after the angle bracket.
+   */
   readonly isClosing: boolean
+
+  /**
+   * Element name with the original case preserved.
+   */
   readonly name: string
 }
 

@@ -6,24 +6,67 @@ import type {
   WorkspacePathParts,
 } from './types'
 
+/**
+ * Per-instance identifiers that distinguish documents reopened at the same
+ * version.
+ */
 const documentSessions = new WeakMap<TextDocument, number>()
+
+/**
+ * Drive prefixes to exclude from URI scheme detection.
+ */
 const WINDOWS_DRIVE_PATH_REGEX = /^[a-z]:[/\\]/iu
+
+/**
+ * Characters that switch a configured path to a glob search.
+ */
 const GLOB_CHARACTER_REGEX = /[*?[\]{}]/u
+
+/**
+ * Separate the scheme and optional authority from the path, dropping query and
+ * fragment.
+ */
 const URI_PATH_REGEX =
   /^(?<prefix>[a-z][\d+.a-z-]*:(?:\/\/[^/?#]*)?)(?<path>[^?#]*)/iu
+
+/**
+ * Last identifier assigned to an open text document.
+ */
 let nextDocumentSession = 0
 
+/**
+ * Relative glob search rooted at a local or virtual workspace directory.
+ */
 export interface WorkspaceFindFilesPattern {
+  /**
+   * Directory path or URI used as the search root.
+   */
   readonly basePath: string
+
+  /**
+   * Glob matched relative to the search root.
+   */
   readonly pattern: string
 }
 
-/** Whether a configured path contains glob metacharacters. */
+/**
+ * Whether a configured path contains glob metacharacters.
+ *
+ * @param path - Configured workspace source before resolving relative paths.
+ * @returns Whether the path contains a supported wildcard or grouping
+ *   character.
+ */
 export function isWorkspaceGlob(path: string): boolean {
   return GLOB_CHARACTER_REGEX.test(path)
 }
 
-/** Split a workspace glob into a directory and a relative pattern. */
+/**
+ * Split a workspace glob into a directory and a relative pattern.
+ *
+ * @param value - Configured path or glob with either slash style.
+ * @param baseFilePath - Document whose parent anchors a relative pattern.
+ * @returns A directory path or URI and the pattern relative to that directory.
+ */
 export function resolveWorkspaceGlob(
   value: string,
   baseFilePath?: string,
@@ -106,6 +149,12 @@ function parseWorkspacePath(value: string): WorkspacePathParts {
   }
 }
 
+/**
+ * Decode percent escapes in the path component of a workspace URI.
+ *
+ * @param path - URI path without its query or fragment.
+ * @returns The decoded path, or the original string for malformed escapes.
+ */
 function decodeUriPath(path: string): string {
   try {
     return decodeURIComponent(path)
@@ -129,6 +178,7 @@ function formatWorkspacePath(parts: WorkspacePathParts, path: string): string {
  * Normalize slash-separated path segments.
  *
  * @param path - Path to normalize
+ * @param root - Root prefix to preserve when resolving parent segments
  * @returns Normalized path
  */
 function normalizeWorkspacePath(path: string, root = '/'): string {
@@ -153,11 +203,23 @@ function normalizeWorkspacePath(path: string, root = '/'): string {
   return `${prefix}${segments.join('/')}`
 }
 
+/**
+ * Identify the drive, UNC share, or POSIX root of a slash-separated path.
+ *
+ * @param path - Local path with forward slashes.
+ * @returns Root prefix ending in a slash.
+ */
 function getLocalPathRoot(path: string): string {
   const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$))/iu.exec(path)?.[0] ?? '/'
   return root.endsWith('/') ? root : `${root}/`
 }
 
+/**
+ * Find the path boundary that parent segments cannot traverse.
+ *
+ * @param parts - Parsed path with its URI prefix kept separate.
+ * @returns Root path preserving drive and share names for file URIs.
+ */
 function getWorkspacePathRoot(parts: WorkspacePathParts): string {
   if (!parts.isUri) {
     return getLocalPathRoot(parts.path)
@@ -397,6 +459,9 @@ export async function findWorkspaceFiles(
 /**
  * List a directory through the filesystem provider, independent of search
  * indexes and exclusions. Symbolic links remain unknown to bounded loaders.
+ *
+ * @param filePath - Directory path or URI understood by the workspace provider.
+ * @returns Immediate child names and kinds, with symbolic links marked unknown.
  */
 export async function readWorkspaceDirectory(
   filePath: string,

@@ -17,64 +17,257 @@ import {
 } from './model'
 import type { WorkspaceColorOccurrence, WorkspacePaletteResult } from './types'
 
+/**
+ * Maximum workspace files considered before applying per-document filters.
+ */
 const MAX_CANDIDATE_COUNT = 256
+
+/**
+ * Request one extra URI to detect when the file limit truncates the search.
+ */
 const FIND_FILES_RESULT_LIMIT = MAX_CANDIDATE_COUNT + 1
+
+/**
+ * Hard byte limit checked against file metadata and the UTF-8 document text.
+ */
 const MAX_SOURCE_BYTE_LENGTH = 512 * 1024
+
+/**
+ * Number of leading UTF-16 code units inspected for a binary NUL marker.
+ */
 const BINARY_PROBE_LENGTH = 8 * 1024
+
+/**
+ * Maximum distinct dependency paths shared by all documents in one scan.
+ */
 const MAX_DEPENDENCY_READ_COUNT = 512
+
+/**
+ * Maximum unique valid color locations retained from a single document.
+ */
 const MAX_OCCURRENCES_PER_FILE = 2000
+
+/**
+ * Maximum occurrences stored across all colors and documents in a scan.
+ */
 const MAX_RETAINED_OCCURRENCE_COUNT = 20_000
 
+/**
+ * Snapshot of file filters and color detection settings for a workspace scan.
+ */
 export interface WorkspacePaletteScanConfig {
+  /**
+   * HEX overrides for the first 16 ANSI palette entries.
+   */
   readonly ansiPalette: NestedScopedConfigs['ansiPalette']
+
+  /**
+   * Files, directories, and globs searched for custom property definitions.
+   */
   readonly cssVariablePaths: readonly string[]
+
+  /**
+   * Selectors allowed to supply custom properties from other stylesheets.
+   */
   readonly cssVariableTrustedSelectors: readonly string[]
+
+  /**
+   * Policy for scanning JSON tokens and strings, with off also disabling YAML
+   * token detection.
+   */
   readonly designTokenJsonMode: NestedScopedConfigs['designTokenJsonMode']
+
+  /**
+   * Language patterns to include, with exclusions prefixed by an exclamation
+   * mark.
+   */
   readonly languages: readonly string[]
+
+  /**
+   * Enable bare HSL triplets in the configured languages.
+   */
   readonly matchHslWithNoFunction: boolean
+
+  /**
+   * Detect foreground and background colors in ANSI SGR sequences.
+   */
   readonly matchAnsiEscapeCodes: boolean
+
+  /**
+   * Enable bare RGB triplets in the configured languages.
+   */
   readonly matchRgbWithNoFunction: boolean
+
+  /**
+   * Enable named-color detection outside stylesheet languages when the matching
+   * mode permits it.
+   */
   readonly matchWords: boolean
+
+  /**
+   * Configured UTF-16 length limit. Nonpositive values disable this check while
+   * the byte limit still applies.
+   */
   readonly maxFileSize: number
+
+  /**
+   * Policy for distinguishing CSS color names from ordinary identifiers.
+   */
   readonly namedColorMatchMode: NestedScopedConfigs['namedColorMatchMode']
+
+  /**
+   * Allow custom property lookups in configured external stylesheets.
+   */
   readonly resolveCssVariablesAcrossFiles: boolean
+
+  /**
+   * Allow relative design token references in a trusted workspace.
+   */
   readonly resolveDesignTokensAcrossFiles: boolean
+
+  /**
+   * Allow Sass variable lookup through stylesheet dependencies.
+   */
   readonly resolveScssVariablesAcrossFiles: boolean
+
+  /**
+   * Language patterns eligible for bare RGB triplets.
+   */
   readonly rgbWithNoFunctionLanguages: readonly string[]
+
+  /**
+   * Language patterns eligible for bare HSL triplets.
+   */
   readonly hslWithNoFunctionLanguages: readonly string[]
+
+  /**
+   * Additional search roots for Sass module specifiers.
+   */
   readonly scssLoadPaths: readonly string[]
+
+  /**
+   * Base palette version or automatic selection from Tailwind syntax.
+   */
   readonly tailwindColorMode: NestedScopedConfigs['tailwindColorMode']
+
+  /**
+   * Configured sources for Tailwind theme declarations and imports.
+   */
   readonly tailwindStylesheetPaths: readonly string[]
+
+  /**
+   * Interpret alpha first in eight-digit HEX literals handled by the generic
+   * detector.
+   */
   readonly useARGB: boolean
+
+  /**
+   * Nonempty glob excluding paths from the workspace search.
+   */
   readonly workspacePaletteExclude: string
+
+  /**
+   * Nonempty glob selecting candidate workspace files.
+   */
   readonly workspacePaletteInclude: string
 }
 
+/**
+ * Running file counts and independent limits reported during palette discovery.
+ */
 export interface WorkspacePaletteProgress {
+  /**
+   * Whether a color or occurrence limit has restricted the scan so far.
+   */
   readonly occurrenceTruncated: boolean
+
+  /**
+   * Sum of scanned and skipped files so far.
+   */
   readonly processedFileCount: number
+
+  /**
+   * Documents that completed color detection, including those with no matches.
+   */
   readonly scannedFileCount: number
+
+  /**
+   * Candidates excluded by filters, size limits, or access failures.
+   */
   readonly skippedFileCount: number
+
+  /**
+   * Candidate count after applying the file limit and before document filters.
+   */
   readonly totalFileCount: number
+
+  /**
+   * Whether the search returned more files than the candidate limit.
+   */
   readonly truncated: boolean
 }
 
+/**
+ * Matches and color identities retained across documents during a single scan.
+ */
 interface OccurrenceRetentionState {
+  /**
+   * Whether a per-file, distinct-color, or total occurrence limit was reached.
+   */
   occurrenceTruncated: boolean
+
+  /**
+   * Valid source locations collected so far in scan order.
+   */
   readonly occurrences: WorkspaceColorOccurrence[]
+
+  /**
+   * Color keys that can still receive occurrences after the distinct-color
+   * limit is reached.
+   */
   readonly retainedColors: Set<string>
 }
 
+/**
+ * Settings and host capabilities supplied for a single palette scan.
+ */
 export interface ScanWorkspacePaletteOptions {
+  /**
+   * Cancel discovery and detection without returning a partial palette.
+   */
   readonly cancellationToken: CancellationToken
+
+  /**
+   * Settings copied at scan start to isolate the run from later changes.
+   */
   readonly config: WorkspacePaletteScanConfig
+
+  /**
+   * Optional observer of processed file counts and truncation flags.
+   */
   readonly onProgress?: (progress: WorkspacePaletteProgress) => void
+
+  /**
+   * Whether detectors may perform trust-dependent cross-file lookups.
+   */
   readonly workspaceIsTrusted: boolean
 }
 
+/**
+ * Error reported for empty search patterns or a failed workspace glob search.
+ */
 export class WorkspacePaletteScanConfigurationError extends Error {
+  /**
+   * Stable error name for identifying palette configuration failures.
+   */
   public readonly name = 'WorkspacePaletteScanConfigurationError'
 
+  /**
+   * Describe the failed search and retain its original error when available.
+   *
+   * @param message - Explanation of the invalid pattern or failed search.
+   * @param options - Optional underlying error cause.
+   */
   public constructor(message: string, options?: ErrorOptions) {
     super(message, options)
   }
@@ -82,6 +275,12 @@ export class WorkspacePaletteScanConfigurationError extends Error {
 
 /**
  * Scan a deterministic, bounded set of workspace documents for colors.
+ *
+ * @param options - Search settings, trust state, progress callback, and
+ *   cancellation token.
+ * @returns A grouped palette with scan statistics, or null on cancellation.
+ * @throws {WorkspacePaletteScanConfigurationError} If either glob is empty
+ *   or the workspace search fails.
  */
 export async function scanWorkspacePalette({
   cancellationToken,
@@ -288,6 +487,9 @@ function retainFileOccurrences(
 
 /**
  * Clone every scan-relevant setting into a plain immutable-by-ownership value.
+ *
+ * @param config - Live extension settings or a previous scan snapshot.
+ * @returns A snapshot with independent copies of arrays and palette overrides.
  */
 export function createWorkspacePaletteScanConfig(
   config: WorkspacePaletteScanConfig,

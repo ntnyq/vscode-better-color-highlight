@@ -7,6 +7,9 @@ import {
 
 /**
  * Detect modern CSS hwb() functions.
+ *
+ * @param text - Source containing potential HWB expressions.
+ * @returns Full call ranges for successfully parsed HWB colors.
  */
 export function findHwb(text: string): ColorMatch[] {
   const matches: ColorMatch[] = []
