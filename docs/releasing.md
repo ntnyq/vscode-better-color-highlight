@@ -1,7 +1,27 @@
 # Releasing Better Color Highlight
 
-Version preparation, Marketplace publication, and the GitHub release are
-separate steps. Choose the version once and validate the final versioned tree.
+Prepare the version locally. Pushing its Git tag starts the Release workflow,
+which validates the tagged commit, publishes the installed VSIX to Marketplace
+using GitHub Actions OIDC, then creates the GitHub release.
+
+## Configure Trusted Publishing once
+
+In the repository's GitHub settings, restrict the `release` environment to
+tags matching `v*`. In [Marketplace publisher management](https://marketplace.visualstudio.com/manage),
+open `ntnyq` → **Trusted Publishing** → **Create** and use these values.
+
+| Field            | Value                           |
+| ---------------- | ------------------------------- |
+| Policy name      | Better Color Highlight release  |
+| Repository owner | `ntnyq`                         |
+| Repository       | `vscode-better-color-highlight` |
+| Workflow         | `release.yml`                   |
+| Environment      | `release`                       |
+
+Only the Marketplace job has `id-token: write`. The workflow uses the locked
+`@vscode/vsce` with [Trusted Publishing](https://github.com/microsoft/vscode-vsce#trusted-publishing)
+and needs no Marketplace secret. Retire any old PAT after confirming a successful
+OIDC publication and migrating any other consumers of that token.
 
 ## Prepare a version
 
@@ -12,12 +32,10 @@ separate steps. Choose the version once and validate the final versioned tree.
 3. Run `pnpm release:check`. This checks formatting, lint, types, unit/snapshot
    tests, desktop and Chromium Web hosts, and an installed VSIX. Linux needs a
    display server, for example `xvfb-run -a pnpm release:check`.
-4. Retain `dist/release.vsix`, the exact archive installed and validated by the
-   package test. Copy it to `vscode-better-color-highlight-<version>.vsix` when
-   a versioned filename is useful. Record its SHA-256 and validation environment
-   in the release notes. The archive contains production bundles only;
-   development test bundles and the
-   test-only Kotlin language extension must stay excluded.
+4. Inspect the local `dist/release.vsix` from the package test. It should contain
+   only production bundles. Development test bundles and the test-only Kotlin
+   language extension must stay excluded. The workflow builds and tests its own
+   archive on Ubuntu. Use that artifact for publication verification.
 5. Review and commit the complete release changes. Keep this commit available
    for the later version tag. A preparation-only run ends here.
 
@@ -40,39 +58,38 @@ desktop version locally, run `pnpm build` followed by
 
 ## Publish the prepared version
 
-With publisher credentials configured, run `pnpm release:publish`. It repeats
-the complete checks and uploads the retained `dist/release.vsix` using
-`vsce publish --packagePath`, without rebuilding or repackaging. It requires a
-clean committed tree before and after validation, and never bumps the version.
-`release:upload` is the internal final upload step; do not use it as the public
-release entry point. Generated metadata must match the package version.
-
 For a new, unversioned release, `pnpm release` combines the version prompt and
 complete preparation checks. It stops before publication so the final changes
 can be reviewed and committed. Do not use it after a version has already been
 prepared.
 
-Verify that Marketplace lists the expected version. Then create the matching
-`v<version>` tag on the release commit and push that commit and tag. Pushing
-the tag triggers `.github/workflows/release.yml`, which creates GitHub release
-notes with the lockfile-pinned `changelogithub`; it does not publish the VSIX.
-Verify the GitHub release independently. If either destination already has the
-version, inspect its state before retrying; do not bump again to recover a
-partially completed publication.
+1. Run `pnpm release:verify` on the reviewed commit. Push the commit, then
+   create and push the matching `v<version>` tag on that commit.
+2. Follow the [Release workflow](https://github.com/ntnyq/vscode-better-color-highlight/actions/workflows/release.yml).
+   It checks the tag against `package.json`, verifies a clean tree before and
+   after `pnpm release:check`, and saves the installed `dist/release.vsix` as
+   the `release-vsix` artifact. Record the VSIX SHA-256 from the job summary
+   and the validation environment in the release notes.
+3. The `publish` job downloads that artifact and runs
+   `vsce publish --oidc --packagePath dist/release.vsix --skip-duplicate`.
+   After it succeeds, the `release` job creates GitHub release notes with
+   the lockfile-pinned `changelogithub`.
+
+If a job fails, inspect both destinations and rerun only failed jobs to reuse
+the validated archive. A duplicate version skips the upload. Verify it against
+the original upload's SHA-256 before recording success.
 
 ## Verify public availability
 
-After uploading and creating the GitHub release, run:
+After both jobs succeed, use the VSIX SHA-256 from the Release job summary:
 
 ```sh
-pnpm release:verify-publication --version <version> --commit <full-release-commit-sha> --artifact dist/release.vsix --output /tmp/publication-verification.json
+pnpm release:verify-publication --version <version> --commit <full-release-commit-sha> --sha256 <vsix-sha256> --output /tmp/publication-verification.json
 ```
 
-Use the retained tested/uploaded archive, never a fresh build. Alternatively,
-pass `--sha256 <recorded-sha256>` instead of `--artifact` when verifying an
-archived release. Defaults use the current package version, the local
-`v<version>` tag's commit, and `dist/release.vsix`. Explicit expected evidence
-also allows verification after later development or without a local tag.
+Alternatively, download and extract `release-vsix` from that run and replace
+`--sha256 <vsix-sha256>` with `--artifact <path-to-extracted-release.vsix>`.
+The Actions ZIP and a local rebuild can have different hashes.
 
 The read-only verifier checks the public stable GitHub release, the remote
 tag's resolved commit (including annotated tags), the tagged package identity
@@ -91,8 +108,7 @@ The manually dispatched **Verify publication** workflow accepts the version,
 release commit SHA, and recorded VSIX SHA-256, and retains the JSON report as an
 Actions artifact even when a destination is pending or mismatched. It requires
 no Marketplace publishing credentials or dependency installation. Dispatch or
-rerun this workflow after both publication steps; the tag-triggered release
-workflow cannot infer the tested VSIX hash.
+rerun this workflow after both publication steps using the same VSIX hash.
 
 After both publications are verified, move the completed notes into
 `docs/releases/v<version>.md` and start new next-release notes. Keep prepared

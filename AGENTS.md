@@ -33,9 +33,9 @@ Use `pnpm` for all package tasks.
   regenerate metadata/build output without committing, tagging, or pushing.
 - `pnpm release:check`: run formatting, lint, types, all unit/desktop/Web tests,
   and installed-VSIX checks against the current version.
-- `pnpm release:publish`: run the complete checks, then publish the current
-  committed version to Marketplace using the exact tested VSIX, without another
-  version bump. See `docs/releasing.md`.
+- `pnpm release:verify`: check that the release tree is clean. Pushing a matching
+  `v<version>` tag triggers the full checks, Marketplace publication via OIDC
+  and GitHub release creation. See `docs/releasing.md`.
 
 ## Coding Style & Naming Conventions
 

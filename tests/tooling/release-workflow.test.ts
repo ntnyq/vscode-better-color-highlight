@@ -21,16 +21,61 @@ describe('release workflow', () => {
     expect(scripts['test:e2e']).toContain('test:e2e:electron')
     expect(scripts['test:e2e']).toContain('test:e2e:web')
     expect(scripts.release).toBe('run-s release:version release:check')
-    expect(scripts['release:publish']).toBe(
-      'run-s release:verify release:check release:verify release:upload',
-    )
-    expect(scripts['release:upload']).toBe(
-      'vsce publish --packagePath dist/release.vsix',
-    )
+    expect(Object.values(scripts).join('\n')).not.toContain('vsce publish')
     for (const flag of ['--no-commit', '--no-tag', '--no-push']) {
       expect(scripts['release:version']).toContain(flag)
     }
     expect(scripts['release:version']).toContain('pnpm release:build')
+  })
+
+  it('validates the tagged version and retains the installed VSIX', async () => {
+    const workflow = parse(
+      await readFile('.github/workflows/release.yml', 'utf8'),
+    )
+    expect(workflow.on).toStrictEqual({ push: { tags: ['v*'] } })
+    expect(workflow.permissions).toStrictEqual({ contents: 'read' })
+    const { validate } = workflow.jobs
+    expect(validate.permissions).toBeUndefined()
+    const steps = validate.steps as { run?: string }[]
+    expect(steps.filter(step => step.run).map(step => step.run)).toStrictEqual([
+      expect.stringContaining('test "$GITHUB_REF_NAME" = "v$version"'),
+      'pnpm install --frozen-lockfile',
+      'pnpm release:verify',
+      'xvfb-run -a pnpm release:check',
+      'pnpm release:verify',
+      'sha256sum dist/release.vsix >> "$GITHUB_STEP_SUMMARY"',
+    ])
+    expect(steps.at(-1)).toMatchObject({
+      uses: expect.stringMatching(/^actions\/upload-artifact@/u),
+      with: {
+        name: 'release-vsix',
+        path: 'dist/release.vsix',
+        'if-no-files-found': 'error',
+      },
+    })
+  })
+
+  it('publishes the tested VSIX via OIDC before creating the GitHub release', async () => {
+    const source = await readFile('.github/workflows/release.yml', 'utf8')
+    const { publish, release } = parse(source).jobs
+    expect(source).not.toContain('VSCE_PAT')
+    expect(publish.needs).toBe('validate')
+    expect(publish.environment).toBe('release')
+    expect(publish.permissions).toStrictEqual({
+      contents: 'read',
+      'id-token': 'write',
+    })
+    expect(publish.steps.slice(-2)).toMatchObject([
+      {
+        uses: expect.stringMatching(/^actions\/download-artifact@/u),
+        with: { name: 'release-vsix', path: 'dist' },
+      },
+      {
+        run: 'pnpm exec vsce publish --oidc --packagePath dist/release.vsix --skip-duplicate',
+      },
+    ])
+    expect(release.needs).toBe('publish')
+    expect(release.permissions).toStrictEqual({ contents: 'write' })
   })
 
   it('keeps the prepared manifest and generated metadata at the same version', async () => {
