@@ -2,6 +2,7 @@
 import type { ColorMatch, StrategyContext } from '../../detection'
 import { collectCssVarDeclarations } from './parser'
 import {
+  CSS_VAR_CALL_REGEX,
   findCssVarUsages,
   resolveCssVarDefinition,
   resolveCssVarMatches,
@@ -39,7 +40,10 @@ export async function findCssVars(
   text: string,
   context?: StrategyContext,
 ): Promise<ColorMatch[]> {
-  if (context?.signal?.isCancellationRequested || !/var\s*\(/u.test(text)) {
+  if (
+    context?.signal?.isCancellationRequested ||
+    !CSS_VAR_CALL_REGEX.test(text)
+  ) {
     return []
   }
   const currentDeclarations = collectCssVarDeclarations(text, {

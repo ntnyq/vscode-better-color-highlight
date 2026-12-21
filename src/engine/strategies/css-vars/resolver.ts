@@ -195,6 +195,11 @@ type CssVarResolution =
     }
 
 /**
+ * Quickly skip documents and nested values without a possible var() call.
+ */
+export const CSS_VAR_CALL_REGEX = /var\s*\(/iu
+
+/**
  * Maximum recursive depth when following aliases or expanding nested var()
  * expressions.
  */
@@ -901,7 +906,7 @@ function findCssDeclarationEnd(text: string, start: number): number {
  * @returns Parsed variable usages with source offsets
  */
 export function findCssVarUsages(text: string): CssVarUsage[] {
-  if (!text.includes('var')) {
+  if (!CSS_VAR_CALL_REGEX.test(text)) {
     return []
   }
   const usages: CssVarUsage[] = []
@@ -924,7 +929,8 @@ export function findCssVarUsages(text: string): CssVarUsage[] {
   walkCssCode(text, (index, context) => {
     const char = text[index]
     if (
-      text.startsWith('var', index) &&
+      (char === 'v' || char === 'V') &&
+      text.slice(index, index + 'var'.length).toLowerCase() === 'var' &&
       !/[-\w]/u.test(text[index - 1] ?? '')
     ) {
       let openParen = index + 'var'.length

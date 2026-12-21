@@ -467,6 +467,43 @@ describe(findCssVars, () => {
     expect(sliceCalls).toBeLessThan(200)
   })
 
+  it.each(['var', 'VAR', 'VaR'])(
+    'matches %s() without changing custom property names',
+    async functionName => {
+      const text = `
+        :root { --Brand: #f00; --brand: #00f; }
+        .card {
+          color: ${functionName}(--Brand);
+          background: ${functionName}(--brand);
+          border-color: ${functionName}(--BRAND);
+        }
+      `
+      const matches = await findCssVars(text)
+
+      expect(
+        matches.map(({ start, end, color }) => [text.slice(start, end), color]),
+      ).toStrictEqual([
+        [`${functionName}(--Brand)`, 'rgb(255, 0, 0)'],
+        [`${functionName}(--brand)`, 'rgb(0, 0, 255)'],
+      ])
+    },
+  )
+
+  it('resolves mixed-case var() calls in aliases and nested fallbacks', async () => {
+    const text = `
+      :root { --Brand: #f00; --alias: VAR(--Brand); }
+      .card { color: var(--missing, VaR(--alias)); }
+    `
+    const usage = 'var(--missing, VaR(--alias))'
+    const start = text.indexOf(usage)
+
+    await expect(findCssVars(text)).resolves.toContainEqual({
+      start,
+      end: start + usage.length,
+      color: 'rgb(255, 0, 0)',
+    })
+  })
+
   it('finds CSS variable usages with hex values', async () => {
     const text = `
       --my-color: #ff0000;

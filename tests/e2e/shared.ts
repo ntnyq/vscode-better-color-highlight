@@ -94,7 +94,7 @@ export async function assertInMemoryCssHighlighting(): Promise<void> {
 export async function assertRelativeColorHighlighting(): Promise<void> {
   const document = await workspace.openTextDocument({
     content:
-      ':root { --brand: #ff0000; --cap: 128; --opacity: .5; } .sample { color: rgb(from var(--brand) min(calc(r / 2), var(--cap)) max(g, 0) b); background: alpha(from blue / clamp(0, var(--opacity), 1)); border-color: hwb(from red calc(h + max(60, 120)) w b); }',
+      ':root { --brand: #ff0000; --cap: 128; --opacity: .5; } .sample { color: rgb(from VAR(--brand) min(calc(r / 2), VaR(--cap)) max(g, 0) b); background: alpha(from blue / clamp(0, var(--opacity), 1)); border-color: hwb(from red calc(h + max(60, 120)) w b); }',
     language: 'css',
   })
   await window.showTextDocument(document)
