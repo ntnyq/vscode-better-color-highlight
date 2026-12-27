@@ -52,7 +52,7 @@ settings. `tests/tooling/readme.test.ts` checks documentation/metadata contracts
 
 ## Delivery checks
 
-`pnpm release:check` now runs formatting, lint, types, the full `pnpm test`
+`pnpm release:check` now runs formatting, lint, types, the full `pnpm test:all`
 (unit/snapshot plus Electron/Chromium Web), and `pnpm test:package`. The release
 upload entry runs these checks against the current version before publishing.
 It requires a committed tree (including untracked files), checks generated

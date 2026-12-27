@@ -14,10 +14,12 @@ describe('release workflow', () => {
       'format:check',
       'lint',
       'typecheck',
-      'test',
+      'test:all',
       'test:package',
     ])
-    expect(scripts.test).toBe('run-s test:unit test:e2e')
+    expect(scripts.test).toBe('run-s test:unit build test:e2e:web')
+    expect(scripts['test:e2e:web']).toContain('--headless')
+    expect(scripts['test:all']).toBe('run-s test:unit test:e2e')
     expect(scripts['test:e2e']).toContain('test:e2e:electron')
     expect(scripts['test:e2e']).toContain('test:e2e:web')
     expect(scripts.release).toBe('run-s release:version release:check')

@@ -17,7 +17,8 @@ Use `pnpm` for all package tasks.
 
 - `pnpm dev`: run `tsdown` in watch mode for local extension development.
 - `pnpm build`: bundle the extension into `dist/`.
-- `pnpm test`: run unit/snapshot tests and desktop/Web extension-host tests.
+- `pnpm test`: run unit/snapshot tests, build, then run headless Chromium Web tests.
+- `pnpm test:all`: run unit/snapshot and desktop/Web tests. Opens VS Code.
 - `pnpm test:unit`: run only the Vitest unit and snapshot suite.
 - `pnpm test:e2e`: build, then run Electron and Chromium extension-host tests.
 - `pnpm test:package`: package a VSIX, install it into a temporary profile,
@@ -60,10 +61,10 @@ Vitest covers parser, utility, cache, and snapshot behavior. Add focused unit
 tests for new parsing rules or regression fixes, and update playground
 snapshots only when behavior intentionally changes. Use `tests/e2e/` for
 extension-host smoke coverage that needs real VS Code APIs. Run `pnpm test`
-before submitting; it includes `pnpm test:e2e` for runtime, configuration, and
-activation coverage. Run `pnpm test:package` before a release or after changing
-the package contents. Benchmark measurements are informational, not CI timing
-thresholds.
+before submitting. CI runs desktop tests separately. Use `pnpm test:all` to
+include desktop coverage locally. Run `pnpm test:package` before a release or
+after changing the package contents. Benchmark measurements are informational, not CI
+timing thresholds.
 
 ## Commit & Pull Request Guidelines
 
