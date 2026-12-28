@@ -22,11 +22,13 @@ import { config } from '../../extension/config'
 import {
   formatColorPresentation,
   getColorPresentationsFromRgba,
-  parseResolvedColor,
 } from '../../shared/color/presentation'
 import type { ColorPresentationFormat } from '../../shared/color/presentation'
 import { readObjectConfigValue } from '../../shared/config-value'
+import { isNonEmptyString, isCancelled } from '../../shared/guards'
 import { logger } from '../../shared/logger'
+import { nativeColorMatches } from './native-matches'
+import { visibleMatches } from './visible-scan'
 
 /**
  * Display order of generic color replacements in the native picker.
@@ -38,10 +40,10 @@ const PRESENTATION_FORMATS: readonly ColorPresentationFormat[] = [
   'oklch',
 ]
 
-/**
- * Upper bound on native color entries returned for one document.
- */
-const MAX_DOCUMENT_COLOR_COUNT = 10_000
+const nativeCache = new WeakMap<
+  Promise<readonly ColorMatch[]>,
+  ColorInformation[]
+>()
 
 /**
  * Detect colors for VS Code's native document color provider.
@@ -57,16 +59,63 @@ export async function provideDocumentColors(
   if (
     !config.enable ||
     !config.enableColorPicker ||
-    cancellationToken.isCancellationRequested ||
+    isCancelled(cancellationToken) ||
     !shouldProcessLanguage(document.languageId, config.languages)
   ) {
     return []
   }
 
-  const text = document.getText()
   const version = document.version
-  if (config.maxFileSize > 0 && text.length > config.maxFileSize) {
+  const shared = visibleMatches(document)
+  const matches = await (shared ??
+    scanHiddenDocument(document, cancellationToken))
+
+  if (
+    isCancelled(cancellationToken) ||
+    document.isClosed ||
+    document.version !== version
+  ) {
     return []
+  }
+
+  return nativeColors(document, matches, shared)
+}
+
+function nativeColors(
+  document: TextDocument,
+  matches: readonly ColorMatch[],
+  shared: Promise<readonly ColorMatch[]> | undefined,
+) {
+  if (!shared) {
+    return createColorInformation(document, matches)
+  }
+
+  return cachedColors(document, shared, matches)
+}
+
+function cachedColors(
+  document: TextDocument,
+  shared: Promise<readonly ColorMatch[]>,
+  matches: readonly ColorMatch[],
+) {
+  let colors = nativeCache.get(shared)
+
+  if (!colors) {
+    colors = createColorInformation(document, matches, true)
+    nativeCache.set(shared, colors)
+  }
+
+  return colors
+}
+
+function scanHiddenDocument(
+  document: TextDocument,
+  cancellationToken: CancellationToken,
+): Promise<ColorMatch[]> {
+  const text = document.getText()
+
+  if (config.maxFileSize > 0 && text.length > config.maxFileSize) {
+    return Promise.resolve([])
   }
 
   const context: StrategyContext = {
@@ -87,7 +136,8 @@ export async function provideDocumentColors(
     useARGB: config.useARGB,
     workspaceIsTrusted: workspace.isTrusted,
   }
-  const matches = await runColorDetectors({
+
+  return runColorDetectors({
     context,
     detectors: getStrategies(
       document.languageId,
@@ -97,16 +147,6 @@ export async function provideDocumentColors(
     onDetectorError: message => logger.error(message),
     text,
   })
-
-  if (
-    cancellationToken.isCancellationRequested ||
-    document.isClosed ||
-    document.version !== version
-  ) {
-    return []
-  }
-
-  return createColorInformation(document, matches)
 }
 
 /**
@@ -114,45 +154,36 @@ export async function provideDocumentColors(
  *
  * @param document - Source document used for offset conversion
  * @param matches - Resolved detector matches
+ * @param unique - Whether detector arbitration already removed duplicate ranges
  * @returns Native color information with normalized channels
  */
 export function createColorInformation(
   document: TextDocument,
   matches: readonly ColorMatch[],
+  unique = false,
 ): ColorInformation[] {
-  const seen = new Set<string>()
   const result: ColorInformation[] = []
+  let previous: string | undefined
+  let nativeColor: Color | undefined
 
-  for (const match of matches) {
-    if (match.editMode === 'read-only') {
-      continue
-    }
-
-    const key = `${match.start}:${match.end}:${match.color}`
-    if (seen.has(key)) {
-      continue
-    }
-    seen.add(key)
-
-    const color = parseResolvedColor(match.color)
-    if (!color) {
-      continue
-    }
-
+  for (const { match, color } of nativeColorMatches(matches, unique)) {
     const start = document.positionAt(match.start)
     const end = document.positionAt(match.end)
     const range = new Range(start, end)
-    const nativeColor = new Color(
-      color.r / 255,
-      color.g / 255,
-      color.b / 255,
-      color.a,
-    )
-    result.push(new ColorInformation(range, nativeColor))
 
-    if (result.length >= MAX_DOCUMENT_COLOR_COUNT) {
-      break
+    // VS Code colors are immutable. Keep ranges independent and reuse the
+    // channel object across consecutive matches without a document-wide map.
+    if (!nativeColor || previous !== match.color) {
+      previous = match.color
+      nativeColor = new Color(
+        color.r / 255,
+        color.g / 255,
+        color.b / 255,
+        color.a,
+      )
     }
+
+    result.push(new ColorInformation(range, nativeColor))
   }
 
   return result
@@ -187,6 +218,7 @@ export function provideColorPresentations(
     languageId: context.document.languageId,
     sourceText,
   })
+
   if (sourceKind) {
     const value = formatColorForSource(
       {
@@ -199,7 +231,10 @@ export function provideColorPresentations(
       sourceKind,
       context.document.languageId,
     )
-    return value ? [createColorPresentation(value, context.range)] : []
+
+    return isNonEmptyString(value)
+      ? [createColorPresentation(value, context.range)]
+      : []
   }
 
   const presentations = getColorPresentationsFromRgba(rgba, {
@@ -231,7 +266,9 @@ function createColorPresentation(
   range: Range,
 ): ColorPresentation {
   const presentation = new ColorPresentation(value)
+
   presentation.textEdit = TextEdit.replace(range, value)
+
   return presentation
 }
 

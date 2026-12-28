@@ -36,6 +36,7 @@ interface HighlightState {
   readonly colors: readonly string[]
   readonly languageId: string
   readonly matchCount: number
+  readonly dotCount: number
   readonly uri: string
 }
 
@@ -85,6 +86,43 @@ export async function assertInMemoryCssHighlighting(): Promise<void> {
     ),
     'Expected resolved red, green, and blue colors',
   )
+}
+
+/** Verify alpha variants remain distinct when switching marker styles in either host. */
+export async function assertAlphaMarkers() {
+  const config = workspace.getConfiguration(CONFIG_SECTION)
+  const previous = config.inspect<string>('markerType')?.workspaceValue
+  const previousEffective = config.get<string>('markerType', 'background')
+
+  try {
+    for (const marker of ['background', 'outline']) {
+      await config.update('markerType', marker, ConfigurationTarget.Workspace)
+      await waitForConfigValue('markerType', marker)
+
+      const document = await workspace.openTextDocument({
+        content:
+          ':root { --solid: #ff0000; --half: #ff000080; --zero: #ff000000; }',
+        language: 'css',
+      })
+
+      await window.showTextDocument(document)
+      const state = await waitForHighlightState(document.uri.toString(), 3)
+
+      assertEqual(
+        state.colorCount,
+        3,
+        `Expected distinct ${marker} markers per alpha`,
+      )
+      assertEqual(
+        state.colors.toSorted().join('|'),
+        'rgb(255, 0, 0)|rgba(255, 0, 0, 0)|rgba(255, 0, 0, 0.502)',
+        `Expected ${marker} to preserve all alpha values`,
+      )
+    }
+  } finally {
+    await config.update('markerType', previous, ConfigurationTarget.Workspace)
+    await waitForConfigValue('markerType', previousEffective)
+  }
 }
 
 /**
@@ -320,6 +358,7 @@ export async function assertInMemoryContrastDiagnostic(): Promise<void> {
 export async function waitForHighlightState(
   uri: string,
   expectedMatchCount: number,
+  expectedDots?: number,
 ): Promise<HighlightState> {
   let lastState: HighlightState | undefined
 
@@ -328,15 +367,21 @@ export async function waitForHighlightState(
       GET_HIGHLIGHT_STATE_COMMAND,
       uri,
     )
-    if (lastState?.matchCount === expectedMatchCount) {
+
+    if (
+      lastState?.matchCount === expectedMatchCount &&
+      (expectedDots === undefined || lastState.dotCount === expectedDots)
+    ) {
       return lastState
     }
 
     await wait(HIGHLIGHT_STATE_WAIT_INTERVAL_MS)
   }
 
+  const dots = expectedDots === undefined ? '' : ` and ${expectedDots} dots`
+
   throw new Error(
-    `Expected ${expectedMatchCount} color matches for ${uri}; last state: ${JSON.stringify(lastState)}`,
+    `Expected ${expectedMatchCount} color matches${dots} for ${uri}; last state: ${JSON.stringify(lastState)}`,
   )
 }
 
@@ -418,7 +463,7 @@ export function assertEqual<T>(actual: T, expected: T, message: string): void {
  *
  * @param milliseconds - Delay duration
  */
-async function wait(milliseconds: number): Promise<void> {
+export async function wait(milliseconds: number): Promise<void> {
   /* oxlint-disable-next-line promise/avoid-new -- browser-compatible timer bridge */
   await new Promise<void>(resolve => {
     setTimeout(resolve, milliseconds)

@@ -10,6 +10,47 @@ Highlight and preview colors in multiple formats across code, comments, and stri
 
 Requires VS Code 1.116.0 or later.
 
+## Preview
+
+Highlight CSS variables, color functions, and Tailwind utilities in the editor.
+
+![CSS and Tailwind color highlighting](docs/screenshots/highlight.png)
+
+Enable `color-highlight.enableHover` to preview a color, copy or replace its value, adjust opacity, and follow variable references.
+
+![Translucent color preview with a format table, action buttons, and a CSS variable reference chain](docs/screenshots/hover.png)
+
+Run **Color Highlight: Show Workspace Palette** to find colors by frequency. Select a row to see occurrences, or use **Check contrast** to compare two colors. The checkerboard shows transparency in the palette and hover preview.
+
+![Workspace palette with color swatches, occurrence counts, and contrast action](docs/screenshots/palette.png)
+
+### Marker styles and transparency
+
+Markers use opaque RGB so that even fully transparent colors remain visible. **Dashed** strokes indicate partial opacity and **dotted** strokes indicate zero opacity. Hover with `color-highlight.enableHover` enabled to see the exact opacity.
+
+- `background` uses a 1px border matching the opaque fill. For transparent colors, `background`, `dot-before`, and `dot-after` use a contrasting black or white border.
+- `outline` uses a 2px border with a 3px corner radius. Opaque colors use a solid line.
+- `underline` uses the color itself for the line. `foreground` adds an underline in the editor's text color only for colors with transparency.
+
+### Hide MDN documentation above the color preview
+
+To keep the color preview and hide VS Code's built-in property documentation,
+add these settings to your user or workspace `settings.json`.
+
+```json
+{
+  "color-highlight.enableHover": true,
+  "css.hover.documentation": false,
+  "css.hover.references": false,
+  "scss.hover.documentation": false,
+  "scss.hover.references": false,
+  "less.hover.documentation": false,
+  "less.hover.references": false
+}
+```
+
+This affects all properties in the listed languages. To hide only the **MDN Reference** links, omit the three `.hover.documentation` settings. See the [color hover guide](docs/color-hover.md) for details.
+
 ## ⌨️ Commands
 
 <details>
@@ -879,14 +920,48 @@ example above, hovering over `{palette.brand}` shows `palette.accent` followed
 by `palette.brand`. DTCG `$ref` pointers follow the same cross-file settings
 and workspace trust requirements as highlighting.
 
-Hover rows offer copy actions for HEX, RGB, HSL, and OKLCH values. Editable
+The hover table lists HEX, RGB, HSL, and OKLCH values with a copy action on each row. Editable
 colors also support replacement and alpha adjustments in 10 percentage point
 steps where the source syntax allows them. DTCG aliases remain copy-only.
 
 When `color-highlight.enableColorPicker` is enabled, detected colors are also
 provided to VS Code's native color picker with HEX, RGB, HSL, and OKLCH
-replacement presentations. It is disabled by default so the native swatch does
-not appear alongside the extension's custom marker unless explicitly requested.
+replacement presentations. The picker is disabled by default. When disabled,
+the extension leaves VS Code's built-in color provider and other extensions'
+color providers in control of swatches and replacement formats.
+
+With the picker enabled, the extension checks the combined color ranges
+returned by VS Code in every marker style. It yields a native swatch to
+another provider only when the text range and 8-bit RGBA values match.
+Changing detection settings such as `color-highlight.matchWords` refreshes
+the picker when the detected colors change, without requiring a text edit.
+
+In `dot-before` and `dot-after` modes, a native swatch hides a dot only
+within `editor.colorDecoratorsLimit` and for the same range and color.
+The comparison allows one step of RGB rounding per channel and requires
+the same alpha byte. For example, with `color-highlight.useARGB` enabled,
+`#80ff0000` keeps its red dot if the only native swatch interprets the value
+as fully transparent RGBA. Conflicting swatches can appear side by side.
+Read-only references keep their dots unless another provider covers them.
+Turning off `editor.colorDecorators` restores all dots. Other marker styles
+and `color-highlight.markRuler` are independent of the picker.
+
+If a language overrides `editor.defaultColorDecorators` to `auto` while the
+workspace forces `always` or `never`, VS Code can return the same ranges for
+an empty provider and for no provider. The extension keeps dots in ambiguous
+cases, so a built-in swatch may appear beside a dot. A third-party provider
+returning the complete built-in list with identical colors and ranges also
+cannot be distinguished from the built-in provider.
+
+While a color query is pending, edits show fallback dots and only the
+latest document version is queued. If a result arrives after five seconds
+or more, the extension discards it and asks for confirmation once. If the
+original query is still pending at eight seconds, confirmation starts then.
+
+The confirmation has its own five-second limit. If it takes five seconds or
+longer, the extension keeps the dots visible and makes no further attempt
+until the next refresh. VS Code cannot cancel these commands. If both remain
+pending, a new refresh can start a query only after one command finishes.
 
 </details>
 

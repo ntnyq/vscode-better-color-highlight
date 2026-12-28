@@ -212,3 +212,7 @@ describe('playground color snapshots', () => {
     }
   })
 })
+
+vi.mock(import('vscode'), () => ({
+  OverviewRulerLane: { Left: 1, Center: 2, Right: 4, Full: 7 },
+}))

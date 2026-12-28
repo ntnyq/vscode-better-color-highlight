@@ -3,6 +3,7 @@ import { assertNativeColorEditing } from './native-color-editing.ts'
 import {
   activateExtension,
   assertAbsoluteColorHighlighting,
+  assertAlphaMarkers,
   assertInMemoryAnsiHighlighting,
   assertInMemoryCssHighlighting,
   assertInMemoryContrastDiagnostic,
@@ -18,6 +19,7 @@ export async function run() {
   await activateExtension()
   await assertRequiredCommands()
   await assertInMemoryCssHighlighting()
+  await assertAlphaMarkers()
   await assertRelativeColorHighlighting()
   await assertAbsoluteColorHighlighting()
   await assertInMemoryAnsiHighlighting()

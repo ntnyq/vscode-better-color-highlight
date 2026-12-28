@@ -12,6 +12,7 @@ import {
   getColorPresentationsFromRgba,
   parseResolvedColor,
 } from '../../shared/color/presentation'
+import { createColorSwatch } from '../../shared/color/swatch'
 import { evaluateColorContrast } from '../contrast/evaluate'
 import type {
   ContrastColorSelection,
@@ -209,10 +210,7 @@ export async function selectContrastColor(
   const outcome = await runQuickPick({
     buttons: allowBack ? [QuickInputButtons.Back] : undefined,
     items: palette.groups.map<ColorItem>(group => ({
-      description: occurrenceDescription(group),
-      detail: `${group.presentations.rgb} · ${group.presentations.hsl} · ${group.presentations.oklch}`,
-      iconPath: new ThemeIcon('symbol-color'),
-      label: group.presentations.hex,
+      ...colorRow(group),
       selection: { color: group.color },
     })),
     placeholder: `Select the ${role.toLocaleLowerCase()} color`,
@@ -414,21 +412,37 @@ async function navigateToOccurrence(
 function toPaletteItem(group: WorkspaceColorGroup): PaletteItem {
   return {
     buttons: [copyButton, contrastButton],
-    description: occurrenceDescription(group),
-    detail: `${group.presentations.rgb} · ${group.presentations.hsl} · ${group.presentations.oklch}`,
     group,
-    iconPath: new ThemeIcon('symbol-color'),
-    label: group.presentations.hex,
+    ...colorRow(group),
   }
 }
 
+const colorRows = new WeakMap<WorkspaceColorGroup, QuickPickItem>()
+
 /**
- * Describe the number of occurrences and distinct files for a color.
+ * Share the same color preview and metadata across both picker flows.
  */
-function occurrenceDescription(group: WorkspaceColorGroup): string {
+function colorRow(group: WorkspaceColorGroup): QuickPickItem {
+  const cached = colorRows.get(group)
+
+  if (cached) {
+    return cached
+  }
+
+  const swatch = createColorSwatch(group.color, 'icon')
   const occurrences = group.occurrences.length
   const files = new Set(group.occurrences.map(item => item.uri)).size
-  return `${occurrences} ${plural(occurrences, 'occurrence')} in ${files} ${plural(files, 'file')}`
+  const row = {
+    description: `${occurrences} ${plural(occurrences, 'occurrence')} in ${files} ${plural(files, 'file')}`,
+    detail: `${group.presentations.rgb} · ${group.presentations.hsl} · ${group.presentations.oklch}`,
+    iconPath:
+      swatch === null ? new ThemeIcon('symbol-color') : Uri.parse(swatch),
+    label: group.presentations.hex,
+  }
+
+  colorRows.set(group, row)
+
+  return row
 }
 
 /**

@@ -25,7 +25,7 @@
       "render": {
         "backgroundColor": "rgb(205, 0, 0)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(205, 0, 0)",
         "overviewRulerColor": "rgb(205, 0, 0)"
       }
     },
@@ -42,7 +42,7 @@
       "render": {
         "backgroundColor": "rgb(0, 0, 238)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(0, 0, 238)",
         "overviewRulerColor": "rgb(0, 0, 238)"
       }
     },
@@ -59,7 +59,7 @@
       "render": {
         "backgroundColor": "rgb(255, 255, 0)",
         "color": "#000000",
-        "border": null,
+        "border": "1px solid rgb(255, 255, 0)",
         "overviewRulerColor": "rgb(255, 255, 0)"
       }
     },
@@ -76,7 +76,7 @@
       "render": {
         "backgroundColor": "rgb(92, 92, 255)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(92, 92, 255)",
         "overviewRulerColor": "rgb(92, 92, 255)"
       }
     },
@@ -93,7 +93,7 @@
       "render": {
         "backgroundColor": "rgb(255, 0, 255)",
         "color": "#000000",
-        "border": null,
+        "border": "1px solid rgb(255, 0, 255)",
         "overviewRulerColor": "rgb(255, 0, 255)"
       }
     },
@@ -110,7 +110,7 @@
       "render": {
         "backgroundColor": "rgb(0, 0, 255)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(0, 0, 255)",
         "overviewRulerColor": "rgb(0, 0, 255)"
       }
     },
@@ -127,7 +127,7 @@
       "render": {
         "backgroundColor": "rgb(57, 197, 187)",
         "color": "#000000",
-        "border": null,
+        "border": "1px solid rgb(57, 197, 187)",
         "overviewRulerColor": "rgb(57, 197, 187)"
       }
     },
@@ -144,7 +144,7 @@
       "render": {
         "backgroundColor": "rgb(239, 202, 25)",
         "color": "#000000",
-        "border": null,
+        "border": "1px solid rgb(239, 202, 25)",
         "overviewRulerColor": "rgb(239, 202, 25)"
       }
     }

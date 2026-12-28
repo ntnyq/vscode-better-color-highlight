@@ -1,6 +1,6 @@
 import { window } from 'vscode'
 import type { TextEditorDecorationType } from 'vscode'
-import type { MarkerType } from '../types'
+import type { DecorationStyle } from '../types'
 import { buildDecorationOptions } from './marker-types'
 
 /**
@@ -13,7 +13,7 @@ import { buildDecorationOptions } from './marker-types'
  */
 function createDecorationTypeKey(
   color: string,
-  markerType: MarkerType,
+  markerType: DecorationStyle,
   markRuler: boolean,
 ): string {
   return `${markerType}:${color}:${markRuler}`
@@ -29,7 +29,7 @@ export class DecorationTypeCache {
   /**
    * Cached decoration types keyed by marker type, color, and ruler setting.
    */
-  private cache = new Map<string, TextEditorDecorationType>()
+  private readonly cache = new Map<string, TextEditorDecorationType>()
 
   /**
    * Get or create a decoration type for the given color and marker configuration.
@@ -41,39 +41,30 @@ export class DecorationTypeCache {
    */
   public getOrCreate(
     color: string,
-    markerType: MarkerType,
+    markerType: DecorationStyle,
     markRuler: boolean,
   ): TextEditorDecorationType {
     const key = createDecorationTypeKey(color, markerType, markRuler)
     let type = this.cache.get(key)
+
     if (!type) {
       const options = buildDecorationOptions(markerType, color, markRuler)
+
       type = window.createTextEditorDecorationType(options)
       this.cache.set(key, type)
     }
+
     return type
   }
 
   /**
    * Dispose cached decoration types that are absent from the active set.
    *
-   * @param colors - Colors used by the latest decoration run
-   * @param markerType - The active decoration style
-   * @param markRuler - Whether the active run marks the overview ruler
+   * @param active - Decoration types used by the latest run
    */
-  public disposeStale(
-    colors: readonly string[],
-    markerType: MarkerType,
-    markRuler: boolean,
-  ) {
-    const activeKeys = new Set(
-      colors.map(color =>
-        createDecorationTypeKey(color, markerType, markRuler),
-      ),
-    )
-
+  public disposeStale(active: ReadonlySet<TextEditorDecorationType>) {
     for (const [key, type] of this.cache) {
-      if (activeKeys.has(key)) {
+      if (active.has(type)) {
         continue
       }
 

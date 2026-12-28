@@ -11,6 +11,11 @@ export type Disposable<T> = T & {
 /**
  * Supported decoration marker styles.
  */
+export type DecorationStyle = MarkerType | 'ruler-only'
+
+/**
+ * User-selectable marker styles.
+ */
 export type MarkerType =
   | 'background'
   | 'outline'

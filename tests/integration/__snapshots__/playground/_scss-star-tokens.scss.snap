@@ -27,7 +27,7 @@
       "render": {
         "backgroundColor": "rgb(157, 38, 217)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(157, 38, 217)",
         "overviewRulerColor": "rgb(157, 38, 217)"
       }
     },
@@ -44,7 +44,7 @@
       "render": {
         "backgroundColor": "rgb(157, 38, 217)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(157, 38, 217)",
         "overviewRulerColor": "rgb(157, 38, 217)"
       }
     }

@@ -17,10 +17,11 @@ const { activate, deactivate } = defineExtension(() => {
 
   const colorDependencyRevision = useColorDependencyRevision()
   useCommands()
-  useColorHighlight(colorDependencyRevision)
+  const refreshPicker = useColorProvider()
+
+  useColorHighlight(colorDependencyRevision, refreshPicker)
   useColorHover(colorDependencyRevision)
   useColorNavigation()
-  useColorProvider()
   useContrastDiagnostics(colorDependencyRevision)
 })
 

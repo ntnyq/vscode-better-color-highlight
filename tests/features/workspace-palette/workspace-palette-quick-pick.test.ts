@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
     readonly buttons: readonly QuickInputButton[]
     readonly description?: string
     readonly detail?: string
+    readonly iconPath?: { toString: () => string }
     readonly label: string
     readonly value?: string
   }
@@ -314,6 +315,9 @@ describe('workspace palette Quick Pick', () => {
         label: '#ff0000',
       }),
     ])
+    expect(mocks.picks[0].items[0].iconPath?.toString()).toMatch(
+      /^data:image\/svg\+xml;base64,/u,
+    )
     expect(mocks.picks[0].title).toBe(
       'Workspace Palette — 2 files · 1 skipped · files truncated · occurrences truncated',
     )
@@ -322,6 +326,31 @@ describe('workspace palette Quick Pick', () => {
     await session
 
     expect(mocks.picks[0].disposed).toBe(true)
+  })
+
+  it('uses each group’s resolved color and opacity for its icon', async () => {
+    mocks.scanWorkspacePalette.mockResolvedValueOnce({
+      groups: [red, translucentBlack],
+      occurrenceTruncated: false,
+      scannedFileCount: 1,
+      skippedFileCount: 0,
+      truncated: false,
+    })
+    const { showWorkspacePalette } =
+      await import('../../../src/extension/commands/workspace-palette')
+    const session = showWorkspacePalette()
+
+    await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
+    const [opaque, transparent] = mocks.picks[0].items.map(item =>
+      atob(item.iconPath!.toString().split(',')[1]),
+    )
+
+    expect(opaque).toContain('fill="rgb(255,0,0)" fill-opacity="1"')
+    expect(opaque).not.toContain('url(#grid)')
+    expect(transparent).toContain('fill="rgb(0,0,0)" fill-opacity="0.5"')
+    expect(transparent).toContain('url(#grid)')
+    mocks.picks[0].hide()
+    await session
   })
 
   it('does not show a stale picker for empty or cancelled scans', async () => {
@@ -609,10 +638,19 @@ describe('workspace palette Quick Pick', () => {
       await import('../../../src/extension/commands/workspace-palette')
     const session = checkWorkspaceColorContrast()
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
+    expect(mocks.picks[0].items[0].iconPath?.toString()).toMatch(
+      /^data:image\/svg\+xml;base64,/u,
+    )
     expect(mocks.picks[0].title).toBe('Background Color')
     await mocks.picks[0].accept(mocks.picks[0].items[0])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(2))
+    expect(mocks.picks[1].items[0].iconPath?.toString()).toMatch(
+      /^data:image\/svg\+xml;base64,/u,
+    )
     expect(mocks.picks[1].title).toBe('Foreground Color')
+    expect(mocks.picks[1].items[0].iconPath).toBe(
+      mocks.picks[0].items[0].iconPath,
+    )
     await mocks.picks[1].accept(mocks.picks[1].items[1])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(3))
     const rerun = mocks.picks[2].items.find(item => item.action === 'rerun')

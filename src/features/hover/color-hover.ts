@@ -15,7 +15,9 @@ import {
   getColorPresentations,
   type ColorPresentations,
 } from '../../shared/color/presentation'
+import { createColorSwatch } from '../../shared/color/swatch'
 import { readObjectConfigValue } from '../../shared/config-value'
+import { actionIcons } from './action-icons'
 import { createReferenceLocator, formatReferenceChain } from './reference-chain'
 
 /**
@@ -82,10 +84,7 @@ export const COLOR_HOVER_COMMANDS = [
   ADJUST_ALPHA_COMMAND,
 ]
 
-/**
- * Non-breaking space that preserves column alignment inside inline code.
- */
-const HOVER_COLUMN_PAD = '\u00A0'
+const HOVER_FORMATS = ['hex', 'rgb', 'hsl', 'oklch'] as const
 
 /**
  * Maximum completed document revisions retained before evicting the oldest.
@@ -382,25 +381,25 @@ export function buildColorHoverMarkdown(
   definitionLink?: (location: ColorReferenceLocation) => string | undefined,
 ): string {
   const { presentations } = hover
-  const valueWidth = getHoverValueWidth(hover)
-  const lines = [
-    '**Color Highlight**',
-    '',
-    formatPresentationLine('HEX', 'hex', presentations.hex, hover, valueWidth),
-    formatPresentationLine('RGB', 'rgb', presentations.rgb, hover, valueWidth),
-    formatPresentationLine('HSL', 'hsl', presentations.hsl, hover, valueWidth),
-    formatPresentationLine(
-      'OKLCH',
-      'oklch',
-      presentations.oklch,
-      hover,
-      valueWidth,
-    ),
+  const swatch = createColorSwatch(hover.originalColor, presentations)
+  const table = [
+    '| Format&ensp; | Value | &nbsp;Actions&nbsp; |',
+    '| :--- | :--- | :---: |',
+    ...HOVER_FORMATS.map(format => formatPresentationRow(hover, format)),
   ]
+
   if (canEditColor(hover)) {
-    lines.push(formatAlphaLine(hover, valueWidth))
+    table.push(formatAlphaRow(hover))
   }
-  if (hover.references?.length) {
+
+  const lines = [
+    swatch === null
+      ? '**Color Highlight**'
+      : `![Color preview ${presentations.hex} at ${presentations.alpha} opacity](${swatch})`,
+    table.join('\n'),
+  ]
+
+  if (hover.references && hover.references.length > 0) {
     lines.push(
       formatReferenceChain(hover.references, presentations.hex, definitionLink),
     )
@@ -409,58 +408,28 @@ export function buildColorHoverMarkdown(
   return lines.join('\n\n')
 }
 
-/**
- * Get the fixed display width for the hover value column.
- *
- * @param hover - Current hover data.
- * @returns Maximum visible value length in the hover.
- */
-function getHoverValueWidth(hover: ColorHover): number {
-  const { presentations } = hover
-
-  return Math.max(
-    canEditColor(hover) ? presentations.alpha.length : 0,
-    presentations.hex.length,
-    presentations.hsl.length,
-    presentations.oklch.length,
-    presentations.rgb.length,
-  )
-}
-
-/**
- * Format one color row with copy and optional replacement links.
- *
- * @param label - Display label for the color format.
- * @param format - Key selecting the copy and replacement commands.
- * @param value - Unpadded value shown and passed to the commands.
- * @param hover - Source range and edit permissions for this match.
- * @param valueWidth - Width of the widest value in the hover.
- * @returns Markdown row for one color presentation.
- */
-function formatPresentationLine(
-  label: string,
-  format: keyof typeof COPY_COMMANDS,
-  value: string,
+function formatPresentationRow(
   hover: ColorHover,
-  valueWidth: number,
-): string {
-  const parts = [
-    `\`${formatHoverLabel(label)}\``,
-    `\`${formatHoverValue(value, valueWidth)}\``,
-    `[$(copy)](${buildCommandLink(COPY_COMMANDS[format], value)})`,
+  format: keyof typeof COPY_COMMANDS,
+) {
+  const value = hover.presentations[format]
+  const label = format.toUpperCase()
+  const actions = [
+    action('copy', `Copy ${label}`, COPY_COMMANDS[format], value),
   ]
+
   if (canReplaceColor(hover)) {
-    parts.push(
-      `[$(replace)](${buildCommandLink(REPLACE_COMMANDS[format], {
+    actions.push(
+      action('replace', `Replace with ${label}`, REPLACE_COMMANDS[format], {
         originalText: hover.originalText,
         range: hover.range,
         uri: hover.uri,
         value,
-      })})`,
+      }),
     )
   }
 
-  return parts.join(' ')
+  return formatHoverRow(label, value, actions)
 }
 
 /**
@@ -477,35 +446,20 @@ function canReplaceColor(hover: ColorHover): boolean {
   return canEditColor(hover) && hover.editMode !== 'source'
 }
 
-/**
- * Pad hover labels to keep rows visually aligned in inline code.
- *
- * @param label - Color format label.
- * @returns Label padded to the width of OKLCH.
- */
-function formatHoverLabel(label: string): string {
-  return label.padEnd(5, HOVER_COLUMN_PAD)
+function action(
+  icon: keyof typeof actionIcons,
+  title: string,
+  command: string,
+  payload: unknown,
+) {
+  return `[![${title}](${actionIcons[icon]})](${buildCommandLink(command, payload)} "${title}")`
 }
 
-/**
- * Pad hover values to align action links while preserving command payloads.
- *
- * @param value - Visible color value.
- * @param width - Target display width.
- * @returns Value padded with non-breaking spaces.
- */
-function formatHoverValue(value: string, width: number): string {
-  return value.padEnd(width, HOVER_COLUMN_PAD)
+function formatHoverRow(label: string, value: string, actions: string[]) {
+  return `| ${label} | \`${value}\` | ${actions.join(' ')} |`
 }
 
-/**
- * Format alpha controls with decrement and increment command links.
- *
- * @param hover - Current hover data.
- * @param valueWidth - Width used to align the action links across rows.
- * @returns Markdown row for alpha actions.
- */
-function formatAlphaLine(hover: ColorHover, valueWidth: number): string {
+function formatAlphaRow(hover: ColorHover) {
   const basePayload = {
     originalColor: hover.originalColor,
     originalText: hover.originalText,
@@ -514,18 +468,26 @@ function formatAlphaLine(hover: ColorHover, valueWidth: number): string {
     uri: hover.uri,
   }
 
-  return [
-    '`Alpha`',
-    `\`${formatHoverValue(hover.presentations.alpha, valueWidth)}\``,
-    `[$(remove)](${buildCommandLink(ADJUST_ALPHA_COMMAND, {
-      ...basePayload,
-      delta: -0.1,
-    })})`,
-    `[$(add)](${buildCommandLink(ADJUST_ALPHA_COMMAND, {
-      ...basePayload,
-      delta: 0.1,
-    })})`,
-  ].join(' ')
+  return formatHoverRow('Alpha', hover.presentations.alpha, [
+    action(
+      'decrease',
+      'Decrease opacity by 10 percentage points',
+      ADJUST_ALPHA_COMMAND,
+      {
+        ...basePayload,
+        delta: -0.1,
+      },
+    ),
+    action(
+      'increase',
+      'Increase opacity by 10 percentage points',
+      ADJUST_ALPHA_COMMAND,
+      {
+        ...basePayload,
+        delta: 0.1,
+      },
+    ),
+  ])
 }
 
 /**
@@ -540,6 +502,7 @@ function buildCommandLink(command: string, payload: unknown): string {
   const args = encodeURIComponent(JSON.stringify([payload]))
     .replaceAll('(', '%28')
     .replaceAll(')', '%29')
+
   return `command:${command}?${args}`
 }
 
@@ -554,7 +517,17 @@ function findMatchAtOffset(
   matches: readonly ColorMatch[],
   offset: number,
 ): ColorMatch | undefined {
-  return matches
-    .filter(match => offset >= match.start && offset < match.end)
-    .sort((a, b) => a.end - a.start - (b.end - b.start))[0]
+  let best: ColorMatch | undefined
+
+  for (const match of matches) {
+    if (
+      offset >= match.start &&
+      offset < match.end &&
+      (!best || match.end - match.start < best.end - best.start)
+    ) {
+      best = match
+    }
+  }
+
+  return best
 }

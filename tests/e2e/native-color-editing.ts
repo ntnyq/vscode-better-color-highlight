@@ -1,5 +1,6 @@
 import {
   Color,
+  ColorInformation,
   ConfigurationTarget,
   EndOfLine,
   Range,
@@ -10,13 +11,20 @@ import {
   window,
   workspace,
 } from 'vscode'
-import type {
-  ColorInformation,
-  ColorPresentation,
-  Hover,
-  TextDocument,
-} from 'vscode'
-import { assertCondition, assertEqual, waitForConfigValue } from './shared.ts'
+import type { ColorPresentation, Hover, TextDocument } from 'vscode'
+import {
+  assertHostPickerUnchanged,
+  assertPickerSettings,
+  assertMergedSwatches,
+  assertProviderChanges,
+  assertRulerReuse,
+} from './host-color-provider.ts'
+import {
+  assertCondition,
+  assertEqual,
+  waitForConfigValue,
+  waitForHighlightState,
+} from './shared.ts'
 
 const CONFIG_SECTION = 'color-highlight'
 const ALPHA_COMMAND = 'color-highlight.adjustColorAlpha'
@@ -475,6 +483,7 @@ export async function assertNativeColorEditing(): Promise<void> {
       await waitForConfigValue(key, true)
     }
 
+    await assertNativeDots()
     await assertReferenceHover(
       'css.css',
       'var(--root-brand)',
@@ -498,6 +507,191 @@ export async function assertNativeColorEditing(): Promise<void> {
       await config.update(key, globalValue, ConfigurationTarget.Global)
       await waitForConfigValue(key, effectiveValue)
     }
+  }
+}
+
+/** Exercise live configuration changes on one unchanged document in both hosts. */
+async function assertNativeDots() {
+  const config = workspace.getConfiguration(CONFIG_SECTION)
+  const editor = workspace.getConfiguration('editor')
+  const target = ConfigurationTarget.Workspace
+  const marker = config.inspect<string>('markerType')?.workspaceValue
+  const decorators = editor.inspect<boolean>('colorDecorators')?.workspaceValue
+  const limit = editor.inspect<number>('colorDecoratorsLimit')?.workspaceValue
+  const picker = config.inspect<boolean>('enableColorPicker')?.workspaceValue
+  const document = await workspace.openTextDocument({
+    language: 'plaintext',
+    content: '#f00 #def #abc',
+  })
+  const uri = document.uri.toString()
+
+  await window.showTextDocument(document)
+
+  try {
+    await editor.update('colorDecorators', true, target)
+    await editor.update('colorDecoratorsLimit', 2, target)
+    await config.update('markerType', 'dot-before', target)
+    await waitForHighlightState(uri, 3, 1)
+    const colors = await commands.executeCommand<ColorInformation[]>(
+      'vscode.executeDocumentColorProvider',
+      document.uri,
+    )
+
+    assertEqual(
+      colors.length,
+      3,
+      'The UI limit must preserve all picker entries',
+    )
+    await editor.update('colorDecorators', false, target)
+    await waitForHighlightState(uri, 3, 3)
+    await config.update('markerType', 'dot-after', target)
+    await editor.update('colorDecorators', true, target)
+    await waitForHighlightState(uri, 3, 1)
+    await editor.update('colorDecoratorsLimit', 3, target)
+    await waitForHighlightState(uri, 3, 0)
+    await assertPickerSettings(document)
+    await assertRulerReuse(document)
+    await assertCompetingProviders(document)
+    await assertProviderChanges(document)
+    await assertHostPickerUnchanged(document)
+    await config.update('enableColorPicker', true, target)
+    await waitForHighlightState(uri, 3, 0)
+    const restored = await commands.executeCommand<ColorInformation[]>(
+      'vscode.executeDocumentColorProvider',
+      document.uri,
+    )
+
+    assertEqual(
+      restored
+        .map(entry => entry.range.start.character)
+        .toSorted((a, b) => a - b)
+        .join(','),
+      '0,5,10',
+      'Restore all native ranges after the external providers leave',
+    )
+  } finally {
+    await config.update('enableColorPicker', picker, target)
+    await config.update('markerType', marker, target)
+    await editor.update('colorDecoratorsLimit', limit, target)
+    await editor.update('colorDecorators', decorators, target)
+    await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
+  }
+}
+
+/** Two language providers compete with the wildcard picker for the same slots. */
+async function assertCompetingProviders(document: TextDocument) {
+  const editor = workspace.getConfiguration('editor')
+  const uri = document.uri.toString()
+  const provider = (start: number, end: number) =>
+    languages.registerColorProvider('plaintext', {
+      provideDocumentColors(doc) {
+        return doc === document
+          ? [
+              new ColorInformation(
+                new Range(0, start, 0, end),
+                new Color(1, 0, 0, 1),
+              ),
+            ]
+          : []
+      },
+      provideColorPresentations() {
+        return []
+      },
+    })
+  const other = provider(4, 5)
+  const overlap = provider(0, 4)
+
+  try {
+    await editor.update(
+      'colorDecoratorsLimit',
+      3,
+      ConfigurationTarget.Workspace,
+    )
+    await waitForHighlightState(uri, 3, 1)
+    const config = workspace.getConfiguration(CONFIG_SECTION)
+
+    await assertMergedSwatches(document)
+    await config.update(
+      'markerType',
+      'background',
+      ConfigurationTarget.Workspace,
+    )
+    await waitForHighlightState(uri, 3, 0)
+    await assertMergedSwatches(document)
+    await config.update(
+      'markerType',
+      'dot-after',
+      ConfigurationTarget.Workspace,
+    )
+    await waitForHighlightState(uri, 3, 1)
+    await editor.update(
+      'colorDecoratorsLimit',
+      4,
+      ConfigurationTarget.Workspace,
+    )
+    await waitForHighlightState(uri, 3, 0)
+    await workspace
+      .getConfiguration(CONFIG_SECTION)
+      .update('enableColorPicker', false, ConfigurationTarget.Workspace)
+    await waitForHighlightState(uri, 3, 2)
+  } finally {
+    overlap.dispose()
+    other.dispose()
+  }
+}
+
+/** Check the embedded SVG against the native provider in both extension hosts. */
+function assertColorPreview(markdown: string, color?: Color) {
+  const encoded = markdown.match(
+    /^!\[Color preview #[\da-f]+ at [\d.]+% opacity\]\(data:image\/svg\+xml;base64,(?<svg>[\w+/=]+)\)/iu,
+  )?.groups?.svg
+
+  assertCondition(
+    encoded !== undefined && encoded !== '',
+    'Expected an inline color preview with alternative text',
+  )
+  const [, table] = markdown.split('\n\n')
+  const rows = table.split('\n')
+
+  assertEqual(
+    rows[0],
+    '| Format&ensp; | Value | &nbsp;Actions&nbsp; |',
+    'Hover table header',
+  )
+  assertEqual(rows[1], '| :--- | :--- | :---: |', 'Hover table alignment')
+
+  for (const [index, format] of ['HEX', 'RGB', 'HSL', 'OKLCH'].entries()) {
+    const row = rows[index + 2]
+
+    assertCondition(
+      row.startsWith(`| ${format} | `) &&
+        row.includes(`| [![Copy ${format}](data:image/svg+xml;base64,`) &&
+        row.includes(` "Copy ${format}")`),
+      `Expected a ${format} row with a copy action`,
+    )
+  }
+
+  const svg = atob(encoded)
+
+  assertCondition(svg.startsWith('<svg '), 'Expected SVG image data')
+
+  if (color) {
+    const rgb = [color.red, color.green, color.blue]
+      .map(channel => Math.round(channel * 255))
+      .join(',')
+
+    assertCondition(svg.includes(`fill="rgb(${rgb})"`), 'Preview RGB mismatch')
+    const alpha = svg.match(/fill-opacity="(?<alpha>[\d.]+)"/u)?.groups?.alpha
+
+    assertCondition(
+      Math.abs(Number(alpha) - color.alpha) < 0.002,
+      'Preview alpha mismatch',
+    )
+    assertEqual(
+      svg.includes('url(#grid)'),
+      color.alpha < 1,
+      'Preview transparency grid',
+    )
   }
 }
 
@@ -530,6 +724,7 @@ async function assertReferenceHover(
       if (!chain) {
         continue
       }
+      assertColorPreview(markdown)
       assertCondition(hover.range, 'Expected a reference range')
       assertEqual(
         document.getText(hover.range),
@@ -819,9 +1014,10 @@ async function getAlphaDecrementPayload(
   for (const hover of hovers ?? []) {
     for (const content of hover.contents) {
       const markdown = typeof content === 'string' ? content : content.value
-      if (!markdown.includes('**Color Highlight**')) {
+      if (!markdown.includes('command:color-highlight.copyColorAsHex')) {
         continue
       }
+      assertColorPreview(markdown, color.color)
       assertCondition(
         hover.range?.isEqual(color.range),
         `Expected full hover range for ${document.getText(color.range)}; received ${JSON.stringify(hover.range)}, expected ${JSON.stringify(color.range)}`,
@@ -832,7 +1028,7 @@ async function getAlphaDecrementPayload(
         'Hover replacement actions must match the source edit mode',
       )
       const encoded = markdown.match(
-        /command:color-highlight\.adjustColorAlpha\?(?<args>\S+)\)/u,
+        /command:color-highlight\.adjustColorAlpha\?(?<args>\S+) "Decrease opacity by 10 percentage points"\)/u,
       )?.groups?.args
       assertCondition(encoded, 'Expected an alpha decrement command link')
       const args: unknown = JSON.parse(decodeURIComponent(encoded))

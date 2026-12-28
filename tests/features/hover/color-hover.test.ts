@@ -85,6 +85,8 @@ describe('color reference chains', () => {
       first!,
       location => `${location.filePath}#L${location.line},${location.column}`,
     )
+
+    expect(markdown).toContain('|\n\n**Reference chain**')
     expect(markdown.slice(markdown.indexOf('**Reference chain**'))).toMatch(
       /`--button-bg`.*main\.css#L5,3.*→ `--primary`.*main\.css#L4,3.*→ `--blue-500`.*main\.css#L2,3.*→ `#3b82f6`/su,
     )
@@ -317,6 +319,24 @@ describe('color reference chains', () => {
 })
 
 describe(getColorHover, () => {
+  it('selects the innermost cached range and excludes its end offset', async () => {
+    const text = 'var(--brand, #abc)'
+    const inner = { start: 13, end: 17, color: 'rgb(170, 187, 204)' }
+    const outer = { start: 0, end: text.length, color: 'rgb(255, 0, 0)' }
+    const options = {
+      ...referenceOptions(text, '#abc'),
+      matchCacheKey: 'nested',
+      matchCache: new Map([['nested', [outer, inner]]]),
+    }
+
+    const atInner = await getColorHover(options)
+
+    expect(atInner?.originalText).toBe('#abc')
+    const atEnd = await getColorHover({ ...options, offset: inner.end })
+
+    expect(atEnd?.originalText).toBe(text)
+  })
+
   it.each(semanticColorFixtures)(
     'only offers copy actions for semantic colors in $languageId',
     async ({ text, languageId, source }) => {
@@ -633,6 +653,10 @@ describe(getColorHover, () => {
     })
 
     expect(result?.presentations.hex).toBe('#80ff0000')
+    const markdown = buildColorHoverMarkdown(result!)
+    const preview = markdown.split('base64,')[1].split(')')[0]
+
+    expect(atob(preview)).toContain('fill="rgb(255,0,0)" fill-opacity="0.5"')
   })
 
   it('uses source-specific ARGB presentations without changing global config', async () => {
@@ -733,37 +757,60 @@ describe(buildColorHoverMarkdown, () => {
       uri: 'file:///tmp/example.css',
     })
 
+    expect(result).toMatch(
+      /^!\[Color preview #ff000080 at 50% opacity\]\(data:image\/svg\+xml;base64,[\w+/=]+\)\n\n/u,
+    )
     expect(result).toContain('HEX')
     expect(result).toContain('#ff000080')
     expect(result).toContain('Alpha')
     expect(result).toContain('50%')
-    expect(result).not.toContain('| Format | Value | Actions |')
-    expect(result).not.toContain('| --- | --- | --- |')
-    expect(result).not.toContain('`HEX  `')
-    expect(result).not.toContain('`RGB  `')
-    expect(result).not.toContain('`HSL  `')
-    expect(result).toContain('`HEX\u00A0\u00A0` `#ff000080')
-    expect(result).toContain('`RGB\u00A0\u00A0` `rgba(255, 0, 0, 0.5)')
-    expect(result).toContain('`HSL\u00A0\u00A0` `hsl(0 100% 50% / 0.5)')
-    expect(result).toContain('`Alpha` `50%')
+    const preview = atob(result.split('base64,')[1].split(')')[0])
 
-    const getLine = (label: string) =>
-      result.split('\n\n').find(line => line.startsWith(`\`${label}`)) ?? ''
+    expect(preview).toContain('>#FF000080</text>')
+    const [, table] = result.split('\n\n')
+    const [header, separator, ...rows] = table.split('\n')
 
-    const actionIndexes = [
-      getLine('HEX\u00A0\u00A0').indexOf('[$(copy)]'),
-      getLine('RGB\u00A0\u00A0').indexOf('[$(copy)]'),
-      getLine('HSL\u00A0\u00A0').indexOf('[$(copy)]'),
-      getLine('OKLCH').indexOf('[$(copy)]'),
-      getLine('Alpha').indexOf('[$(remove)]'),
-    ]
+    expect(header).toBe('| Format&ensp; | Value | &nbsp;Actions&nbsp; |')
+    expect(separator).toBe('| :--- | :--- | :---: |')
+    expect(
+      rows.map(row =>
+        row.replaceAll(
+          /\[!\[(?<title>[^\]]+)\]\(data:image\/svg\+xml;base64,[\w+/=]+\)\]\(command:[^ ]+ "\k<title>"\)/gu,
+          '[$<title>]',
+        ),
+      ),
+    ).toStrictEqual([
+      '| HEX | `#ff000080` | [Copy HEX] [Replace with HEX] |',
+      '| RGB | `rgba(255, 0, 0, 0.5)` | [Copy RGB] [Replace with RGB] |',
+      '| HSL | `hsl(0 100% 50% / 0.5)` | [Copy HSL] [Replace with HSL] |',
+      '| OKLCH | `oklch(62.8% 0.258 29.2 / 0.5)` | [Copy OKLCH] [Replace with OKLCH] |',
+      '| Alpha | `50%` | [Decrease opacity by 10 percentage points] [Increase opacity by 10 percentage points] |',
+    ])
 
-    expect(new Set(actionIndexes).size).toBe(1)
-    expect(result).toContain('[$(copy)]')
-    expect(result).toContain('[$(replace)]')
-    expect(result).toContain('command:color-highlight.copyColorAsHex')
-    expect(result).toContain('command:color-highlight.replaceColorAsHex')
-    expect(result).toContain('command:color-highlight.adjustColorAlpha')
+    const icons = Array.from(
+      table.matchAll(/base64,(?<svg>[\w+/=]+)/gu),
+      match => atob(match.groups!.svg),
+    )
+
+    expect(icons).toHaveLength(10)
+    expect(new Set(icons).size).toBe(4)
+
+    for (const icon of icons) {
+      expect(icon).toContain('width="32" height="26"')
+    }
+
+    for (const [index, format] of ['Hex', 'Rgb', 'Hsl', 'Oklch'].entries()) {
+      expect(rows[index]).toContain(
+        `command:color-highlight.copyColorAs${format}?`,
+      )
+      expect(rows[index]).toContain(
+        `command:color-highlight.replaceColorAs${format}?`,
+      )
+    }
+
+    expect(
+      rows[4].match(/command:color-highlight\.adjustColorAlpha/gu),
+    ).toHaveLength(2)
     expect(result).toContain('%22originalText%22%3A%22%23ff000080%22')
     expect(result).toContain(
       '%22originalColor%22%3A%22rgba%28255%2C%200%2C%200%2C%200.5%29%22',
@@ -773,6 +820,30 @@ describe(buildColorHoverMarkdown, () => {
     expect(result).toContain(
       '%22uri%22%3A%22file%3A%2F%2F%2Ftmp%2Fexample.css%22',
     )
+  })
+
+  it('keeps source delimiters out of cells and copies the complete displayed value', () => {
+    const value = 'oklch(68% 0.158 276.9 / 0.502)'
+    const markdown = buildColorHoverMarkdown({
+      originalColor: 'rgba(129, 140, 248, 0.502)',
+      originalText: 'var(--brand, /* | */ #818cf880)',
+      range: { start: 0, end: 31 },
+      uri: 'file:///tmp/a|b.css',
+      presentations: {
+        alpha: '50.2%',
+        hex: '#818cf880',
+        rgb: 'rgba(129, 140, 248, 0.502)',
+        hsl: 'hsl(234.5 89.5% 73.9% / 0.502)',
+        oklch: value,
+      },
+    })
+    const row = markdown.split('\n').find(line => line.startsWith('| OKLCH |'))!
+
+    expect(row.split('|')).toHaveLength(5)
+    expect(row).toContain('%7C')
+    const payload = row.match(/copyColorAsOklch\?(?<args>[^ ]+)/u)!.groups!.args
+
+    expect(decodeURIComponent(payload)).toBe(JSON.stringify([value]))
   })
 
   it('omits generic replacement actions for Dart constructors', () => {
@@ -795,6 +866,7 @@ describe(buildColorHoverMarkdown, () => {
     expect(result).toContain('command:color-highlight.copyColorAsHex')
     expect(result).not.toContain('color-highlight.replaceColorAs')
     expect(result).toContain('command:color-highlight.adjustColorAlpha')
+    expect(result).toContain('| Alpha | `100%` | [![Decrease opacity')
     expect(result).toContain('%22sourceKind%22%3A%22dart%22')
     expect(result).toContain(
       '%22originalText%22%3A%22Color%280xffff0000%20%2F*%20%29%20*%2F%29%22',
@@ -820,6 +892,7 @@ describe(buildColorHoverMarkdown, () => {
     expect(result).toContain('command:color-highlight.copyColorAsHex')
     expect(result).not.toContain('color-highlight.replaceColorAs')
     expect(result).not.toContain('color-highlight.adjustColorAlpha')
-    expect(result).not.toContain('`Alpha`')
+    expect(result).not.toContain('| Alpha |')
+    expect(result.match(/\[!\[Copy /gu)).toHaveLength(4)
   })
 })

@@ -1,6 +1,27 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
+import packageManifest from '../../package.json' with { type: 'json' }
 import { scopedConfigs } from '../../src/meta'
+
+describe('marketplace preview', () => {
+  it('links the three screenshots before the command reference', async () => {
+    const readme = await readFile('README.md', 'utf8')
+    const intro = readme.split('## ⌨️ Commands')[0]
+
+    for (const name of ['highlight', 'hover', 'palette']) {
+      const path = `docs/screenshots/${name}.png`
+
+      expect(intro).toContain(`](${path})`)
+      const image = await readFile(path)
+
+      expect(image.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+    }
+
+    expect(packageManifest.categories).toContain('Visualization')
+    expect(packageManifest.galleryBanner.color).toMatch(/^#[\da-f]{6}$/iu)
+    expect(['dark', 'light']).toContain(packageManifest.galleryBanner.theme)
+  })
+})
 
 describe('readme generated config documentation', () => {
   it('keeps hover-only editing commands out of the Command Palette', async () => {

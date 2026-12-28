@@ -26,7 +26,7 @@
       "render": {
         "backgroundColor": "rgb(128, 64, 0)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(128, 64, 0)",
         "overviewRulerColor": "rgb(128, 64, 0)"
       }
     },
@@ -43,7 +43,7 @@
       "render": {
         "backgroundColor": "rgb(255, 0, 0)",
         "color": "#000000",
-        "border": null,
+        "border": "1px dashed #000000",
         "overviewRulerColor": "rgb(255, 0, 0)"
       }
     },
@@ -60,7 +60,7 @@
       "render": {
         "backgroundColor": "rgb(0, 255, 0)",
         "color": "#000000",
-        "border": null,
+        "border": "1px solid rgb(0, 255, 0)",
         "overviewRulerColor": "rgb(0, 255, 0)"
       }
     },
@@ -77,7 +77,7 @@
       "render": {
         "backgroundColor": "rgb(128, 64, 0)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(128, 64, 0)",
         "overviewRulerColor": "rgb(128, 64, 0)"
       }
     },
@@ -94,7 +94,7 @@
       "render": {
         "backgroundColor": "rgb(255, 0, 0)",
         "color": "#000000",
-        "border": null,
+        "border": "1px dashed #000000",
         "overviewRulerColor": "rgb(255, 0, 0)"
       }
     },
@@ -111,7 +111,7 @@
       "render": {
         "backgroundColor": "rgb(64, 0, 191)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(64, 0, 191)",
         "overviewRulerColor": "rgb(64, 0, 191)"
       }
     },
@@ -128,7 +128,7 @@
       "render": {
         "backgroundColor": "rgb(64, 0, 191)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(64, 0, 191)",
         "overviewRulerColor": "rgb(64, 0, 191)"
       }
     },
@@ -145,7 +145,7 @@
       "render": {
         "backgroundColor": "rgb(128, 0, 1)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(128, 0, 1)",
         "overviewRulerColor": "rgb(128, 0, 1)"
       }
     },
@@ -162,7 +162,7 @@
       "render": {
         "backgroundColor": "rgb(18, 52, 86)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px solid rgb(18, 52, 86)",
         "overviewRulerColor": "rgb(18, 52, 86)"
       }
     }

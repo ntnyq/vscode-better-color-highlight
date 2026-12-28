@@ -1,79 +1,113 @@
-import type { DecorationRenderOptions, OverviewRulerLane } from 'vscode'
+import { type DecorationRenderOptions, OverviewRulerLane } from 'vscode'
+import { getContrastColor, rgbString } from '../../../shared/color'
 import {
-  getContrastColor,
-  parseRgbString,
-  toOpaqueRgbString,
-} from '../../../shared/color'
-import type { MarkerType } from '../types'
+  parseResolvedColor,
+  type RgbaColor,
+} from '../../../shared/color/presentation'
+import type { DecorationStyle } from '../types'
+
+/** Keep markers readable at any opacity, including fully transparent colors. */
+function markerStroke(alpha: number) {
+  if (alpha === 0) {
+    return 'dotted'
+  }
+
+  return alpha < 1 ? 'dashed' : 'solid'
+}
 
 /**
  * Build VS Code decoration render options for a given marker type and color.
  *
- * @param markerType - The decoration style: 'background', 'outline', 'foreground', 'underline', 'dot-before', or 'dot-after'
- * @param color - The CSS rgb() color string for the decoration
- * @param markRuler - Whether to show the color in the overview ruler
- * @returns The decoration render options object
+ * @param markerType - The decoration style.
+ * @param color - Resolved rgb() or rgba() value in display order.
+ * @param markRuler - Whether to show the color in the overview ruler.
  */
 export function buildDecorationOptions(
-  markerType: MarkerType,
+  markerType: DecorationStyle,
   color: string,
   markRuler: boolean,
 ): DecorationRenderOptions {
-  const options: DecorationRenderOptions = {}
-  const { b, g, r } = parseRgbString(color)
-  const displayColor = toOpaqueRgbString(color)
+  const rgba = parseResolvedColor(color) ?? { r: 0, g: 0, b: 0, a: 1 }
+  const displayColor = rgbString(rgba.r, rgba.g, rgba.b)
+  const options = markerOptions(markerType, rgba, displayColor)
 
   if (markRuler) {
     options.overviewRulerColor = displayColor
-    options.overviewRulerLane = 2 satisfies OverviewRulerLane.Center
-  }
-
-  switch (markerType) {
-    case 'background': {
-      options.backgroundColor = displayColor
-      options.color = getContrastColor(r, g, b)
-      // options.border = `3px solid ${displayColor}`
-      options.borderRadius = '3px'
-      break
-    }
-    case 'outline': {
-      options.border = `3px solid ${displayColor}`
-      break
-    }
-    case 'foreground': {
-      options.color = displayColor
-      break
-    }
-    case 'underline': {
-      // VS Code doesn't natively support colored underline via textDecoration,
-      // so we use a workaround with border-bottom via the textDecoration hack
-      options.textDecoration = `none; border-bottom: solid 2px ${displayColor}`
-      break
-    }
-    case 'dot-before': {
-      options.before = {
-        contentText: ' ',
-        margin: '0.1em 0.2em 0 0.2em',
-        width: '0.7em',
-        height: '0.7em',
-        backgroundColor: displayColor,
-        // borderRadius not in VS Code types but supported at runtime
-        ...({ borderRadius: '50%' } as Record<string, string>),
-      }
-      break
-    }
-    case 'dot-after': {
-      options.after = {
-        contentText: ' ',
-        margin: '0.1em 0.2em 0 0.2em',
-        width: '0.7em',
-        height: '0.7em',
-        backgroundColor: displayColor,
-        ...({ borderRadius: '50%' } as Record<string, string>),
-      }
-      break
-    }
+    options.overviewRulerLane = OverviewRulerLane.Center
   }
 
   return options
+}
+
+function markerOptions(
+  markerType: DecorationStyle,
+  rgba: RgbaColor,
+  displayColor: string,
+): DecorationRenderOptions {
+  if (markerType === 'ruler-only') {
+    return {}
+  }
+
+  const { r, g, b, a } = rgba
+  const stroke = markerStroke(a)
+
+  switch (markerType) {
+    case 'background': {
+      const color = getContrastColor(r, g, b)
+
+      return {
+        backgroundColor: displayColor,
+        color,
+        borderRadius: '3px',
+        border: `1px ${stroke} ${a < 1 ? color : displayColor}`,
+      }
+    }
+    case 'outline': {
+      return {
+        border: `2px ${stroke} ${displayColor}`,
+        borderRadius: '3px',
+      }
+    }
+    case 'foreground': {
+      return {
+        color: displayColor,
+        // Keep the opacity cue visible when the text matches the editor background.
+        ...(a < 1 && {
+          textDecoration: `underline ${stroke} var(--vscode-editor-foreground)`,
+        }),
+      }
+    }
+    case 'underline': {
+      return {
+        textDecoration: `underline ${stroke} ${displayColor} 2px`,
+      }
+    }
+    case 'dot-before':
+    case 'dot-after': {
+      return dotOptions(markerType, displayColor, rgba)
+    }
+    default: {
+      return {}
+    }
+  }
+}
+
+function dotOptions(
+  markerType: 'dot-before' | 'dot-after',
+  displayColor: string,
+  { r, g, b, a }: RgbaColor,
+): DecorationRenderOptions {
+  const dot = {
+    contentText: ' ',
+    margin: '0.1em 0.2em 0 0.2em',
+    width: '0.7em',
+    height: '0.7em',
+    backgroundColor: displayColor,
+    borderRadius: '50%',
+    ...(a < 1 && {
+      border: `1px ${markerStroke(a)} ${getContrastColor(r, g, b)}`,
+    }),
+  }
+
+  return markerType === 'dot-before' ? { before: dot } : { after: dot }
 }

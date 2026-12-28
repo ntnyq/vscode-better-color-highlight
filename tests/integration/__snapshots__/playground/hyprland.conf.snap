@@ -25,7 +25,7 @@
       "render": {
         "backgroundColor": "rgb(51, 204, 255)",
         "color": "#000000",
-        "border": null,
+        "border": "1px solid rgb(51, 204, 255)",
         "overviewRulerColor": "rgb(51, 204, 255)"
       }
     },
@@ -42,7 +42,7 @@
       "render": {
         "backgroundColor": "rgb(51, 204, 255)",
         "color": "#000000",
-        "border": null,
+        "border": "1px dashed #000000",
         "overviewRulerColor": "rgb(51, 204, 255)"
       }
     },
@@ -59,7 +59,7 @@
       "render": {
         "backgroundColor": "rgb(89, 89, 89)",
         "color": "#FFFFFF",
-        "border": null,
+        "border": "1px dashed #FFFFFF",
         "overviewRulerColor": "rgb(89, 89, 89)"
       }
     }

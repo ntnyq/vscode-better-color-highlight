@@ -22,6 +22,9 @@ export interface HighlightState {
    */
   readonly matchCount: number
 
+  /** Number of inline dots rendered after native swatch deduplication. */
+  readonly dotCount: number
+
   /**
    * Document URI string.
    */
@@ -53,6 +56,7 @@ export function setHighlightState(state: HighlightState) {
  */
 export function getHighlightState(uri: string): HighlightState | undefined {
   const state = highlightStates.get(uri)
+
   if (!state) {
     return undefined
   }

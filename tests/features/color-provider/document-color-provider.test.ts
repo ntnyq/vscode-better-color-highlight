@@ -151,6 +151,47 @@ describe('document color provider', () => {
     loggerError.mockClear()
   })
 
+  it('ignores a previous version’s scan when the picker requests an edit immediately', async () => {
+    configSnapshot.enableColorPicker = true
+    const { provideDocumentColors } =
+      await import('../../../src/features/color-provider/document-color-provider')
+    const { trackVisibleScan } =
+      await import('../../../src/features/color-provider/visible-scan')
+    const edited = { ...document, version: 1 }
+    const scan = trackVisibleScan(edited)
+
+    try {
+      scan.publish([])
+      edited.version++
+      const colors = await provideDocumentColors(edited, activeToken)
+
+      expect(colors).toHaveLength(1)
+      expect(colors[0].color.red).toBe(1)
+    } finally {
+      scan.dispose()
+    }
+  })
+
+  it('keeps a pending picker request across invalidations of the same version', async () => {
+    configSnapshot.enableColorPicker = true
+    const { provideDocumentColors } =
+      await import('../../../src/features/color-provider/document-color-provider')
+    const { trackVisibleScan } =
+      await import('../../../src/features/color-provider/visible-scan')
+    const edited = { ...document, version: 2 }
+    const scan = trackVisibleScan(edited)
+
+    try {
+      const colors = provideDocumentColors(edited, activeToken)
+
+      scan.invalidate()
+      scan.publish([{ start: 0, end: 9, color: 'rgba(255, 0, 0, 0.502)' }])
+      await expect(colors).resolves.toHaveLength(1)
+    } finally {
+      scan.dispose()
+    }
+  })
+
   it.each([
     [false, '0xFF000080'],
     [true, '0x80FF0000'],
@@ -489,10 +530,28 @@ describe('document color provider', () => {
     const matches: ColorMatch[] = [
       { start: 0, end: 7, color: 'rgb(255, 0, 0)' },
       { start: 0, end: 7, color: 'rgb(255, 0, 0)' },
+      { start: 0, end: 7, color: 'rgb(0, 0, 255)' },
       { start: 8, end: 12, color: 'unsupported' },
     ]
+    const colors = createColorInformation(document, matches)
 
-    expect(createColorInformation(document, matches)).toHaveLength(1)
+    expect(colors).toHaveLength(1)
+    expect(colors[0].color.red).toBe(1)
+  })
+
+  it('shares immutable channels across repeated colors but keeps independent ranges', async () => {
+    const { createColorInformation } =
+      await import('../../../src/features/color-provider/document-color-provider')
+    const colors = createColorInformation(document, [
+      { start: 0, end: 4, color: 'rgb(255, 0, 0)' },
+      { start: 5, end: 9, color: 'rgb(255, 0, 0)' },
+      { start: 10, end: 14, color: 'rgba(255, 0, 0, 0.5)' },
+    ])
+
+    expect(colors[0].color).toBe(colors[1].color)
+    expect(colors[0].range).not.toBe(colors[1].range)
+    expect(colors[2].color).not.toBe(colors[1].color)
+    expect(colors[2].color.alpha).toBe(0.5)
   })
 
   it('skips read-only matches in the native color picker', async () => {

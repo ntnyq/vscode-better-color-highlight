@@ -1,15 +1,17 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { runTests } from '@vscode/test-electron'
 
 const rootDir = resolve(import.meta.dirname, '../..')
-const userDataDir = await mkdtemp(
-  resolve(tmpdir(), 'better-color-highlight-e2e-'),
-)
+const temporaryDir = await mkdtemp(resolve(tmpdir(), 'bch-e2e-'))
+
+// Workspace-scoped picker settings must not leak into other test runs.
+const playground = resolve(temporaryDir, 'playground')
 
 try {
+  await cp(resolve(rootDir, 'playground'), playground, { recursive: true })
   await runTests({
     version: process.env.VSCODE_VERSION || 'stable',
     extensionDevelopmentPath: [
@@ -18,16 +20,16 @@ try {
     ],
     extensionTestsPath: resolve(rootDir, 'tests/e2e/suite/index.ts'),
     launchArgs: [
-      resolve(rootDir, 'playground'),
+      playground,
       // Keep editor operations responsive when the test window is in the background.
       '--disable-renderer-backgrounding',
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-extensions',
       '--user-data-dir',
-      userDataDir,
+      resolve(temporaryDir, 'profile'),
     ],
   })
 } finally {
-  await rm(userDataDir, { force: true, recursive: true })
+  await rm(temporaryDir, { force: true, recursive: true })
 }

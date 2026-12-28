@@ -1,4 +1,6 @@
+import { setImmediate } from 'node:timers/promises'
 import { isFunction, isPlainObject } from '@ntnyq/utils'
+import { fromPartial } from '@total-typescript/shoehorn'
 import type * as ReactiveVscode from 'reactive-vscode'
 import { describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
@@ -45,6 +47,7 @@ function createRef<T>(initialValue: T): TestRef<T> {
     },
     set value(nextValue) {
       value = nextValue
+
       for (const watcher of watchers) {
         watcher(nextValue)
       }
@@ -81,8 +84,10 @@ function watchRef<T>(
 ): DisposeFn {
   if (!isTestRef(source)) {
     const watcher = () => listener(source())
+
     getterWatchers.add(watcher)
-    if (options?.immediate) {
+
+    if (options?.immediate === true) {
       watcher()
     }
 
@@ -92,7 +97,8 @@ function watchRef<T>(
   }
 
   source.watchers.add(listener)
-  if (options?.immediate) {
+
+  if (options?.immediate === true) {
     listener(source.value)
   }
 
@@ -101,43 +107,135 @@ function watchRef<T>(
   }
 }
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      Range: class Range {
-        public readonly start: unknown
+let changeExtensions: () => void
+let changeActivity: (active: boolean) => void
+let changeFocus: (focused: boolean) => void
+const abc = { red: 170 / 255, green: 187 / 255, blue: 204 / 255, alpha: 1 }
+const executeColors = vi.fn<() => unknown>()
 
-        public readonly end: unknown
+const overviewRulerLane = vi.hoisted(() => ({
+  Center: 2,
+}))
 
-        public constructor(start: unknown, end: unknown) {
-          this.start = start
-          this.end = end
+vi.mock(import('vscode'), () =>
+  fromPartial<typeof Vscode>({
+    commands: { executeCommand: executeColors },
+    Color: class Color {
+      public readonly red: number
+      public readonly green: number
+      public readonly blue: number
+      public readonly alpha: number
+
+      public constructor(
+        red: number,
+        green: number,
+        blue: number,
+        alpha: number,
+      ) {
+        this.red = red
+        this.green = green
+        this.blue = blue
+        this.alpha = alpha
+      }
+    },
+    ColorInformation: class ColorInformation {
+      public readonly range: Vscode.Range
+      public readonly color: Vscode.Color
+
+      public constructor(range: Vscode.Range, color: Vscode.Color) {
+        this.range = range
+        this.color = color
+      }
+    },
+    OverviewRulerLane: overviewRulerLane,
+    Range: class Range {
+      public readonly start: Vscode.Position
+
+      public readonly end: Vscode.Position
+
+      public constructor(start: Vscode.Position, end: Vscode.Position) {
+        this.start = start
+        this.end = end
+      }
+    },
+    extensions: {
+      onDidChange(listener: () => void) {
+        changeExtensions = listener
+
+        return {
+          dispose: vi.fn<() => void>(),
         }
       },
-      window: {
-        createTextEditorDecorationType,
+    },
+    window: {
+      state: { focused: true, active: true },
+      onDidChangeWindowState(
+        listener: (event: { focused: boolean; active: boolean }) => void,
+      ) {
+        changeFocus = focused => listener({ focused, active: true })
+        changeActivity = active => listener({ focused: true, active })
+
+        return {
+          dispose: vi.fn<() => void>(),
+        }
       },
-      workspace: {
-        isTrusted: true,
+      onDidChangeActiveTextEditor() {
+        return {
+          dispose: vi.fn<() => void>(),
+        }
       },
-    }) as unknown as Partial<typeof Vscode>,
+      createTextEditorDecorationType,
+    },
+    workspace: {
+      isTrusted: true,
+      getConfiguration() {
+        return {
+          get: (_key: string, fallback: unknown) => fallback,
+        }
+      },
+      onDidChangeTextDocument(
+        listener: (event: {
+          document: unknown
+          contentChanges: unknown[]
+        }) => void,
+      ) {
+        const dispose = watchRef(documentTextRef, () => {
+          const [editor] = visibleEditorsRef.value
+
+          if (isPlainObject(editor) && 'document' in editor) {
+            listener({ document: editor.document, contentChanges: [{}] })
+          }
+        })
+
+        return {
+          dispose,
+        }
+      },
+      onDidChangeConfiguration() {
+        return {
+          dispose() {},
+        }
+      },
+    },
+  }),
 )
 
-vi.mock(
-  import('reactive-vscode'),
-  () =>
-    ({
-      effectScope: () => ({ run: (fn: () => void) => fn(), stop: () => {} }),
-      defineConfig: vi.fn<() => Record<string, unknown>>(() => configSnapshot),
-      onDeactivate: onDeactivateMock,
-      ref: createRef,
-      useDocumentText: vi.fn<() => TestRef<string>>(() => documentTextRef),
-      useVisibleTextEditors: vi.fn<() => TestRef<unknown[]>>(
-        () => visibleEditorsRef,
-      ),
-      watch: vi.fn<typeof watchRef>(watchRef),
-    }) as unknown as Partial<typeof ReactiveVscode>,
+vi.mock(import('reactive-vscode'), () =>
+  fromPartial<typeof ReactiveVscode>({
+    effectScope() {
+      return {
+        run: (fn: () => void) => fn(),
+        stop: () => {},
+      }
+    },
+    defineConfig: vi.fn<() => Record<string, unknown>>(() => configSnapshot),
+    onDeactivate: onDeactivateMock,
+    ref: createRef,
+    useVisibleTextEditors: vi.fn<() => TestRef<unknown[]>>(
+      () => visibleEditorsRef,
+    ),
+    watch: vi.fn<typeof watchRef>(watchRef),
+  }),
 )
 
 vi.mock(
@@ -152,26 +250,24 @@ vi.mock(
   },
 )
 
-vi.mock(
-  import('../../../src/shared/logger'),
-  () =>
-    ({
-      logger: {
-        error: vi.fn<LoggerFn>(),
-        info: vi.fn<LoggerFn>(),
-      },
-    }) as unknown as Partial<typeof LoggerModule>,
+vi.mock(import('../../../src/shared/logger'), () =>
+  fromPartial<typeof LoggerModule>({
+    logger: {
+      error: vi.fn<LoggerFn>(),
+      info: vi.fn<LoggerFn>(),
+    },
+  }),
 )
 
 /**
  * Create a minimal document fixture for URI-scheme filtering.
  */
 function createDocument(scheme: string) {
-  return {
+  return fromPartial<Parameters<typeof shouldTrackDocument>[0]>({
     uri: {
       scheme,
     },
-  } as Parameters<typeof shouldTrackDocument>[0]
+  })
 }
 
 /**
@@ -181,15 +277,25 @@ function createEditor() {
   return {
     document: {
       languageId: 'css',
+      getText() {
+        return documentTextRef.value
+      },
       uri: {
         fsPath: '/tmp/example.css',
         scheme: 'file',
         toString: () => 'file:///tmp/example.css',
       },
-      positionAt: (offset: number) => ({ offset }),
+      offsetAt(position: { line: number; character: number }) {
+        return position.character
+      },
+      positionAt(character: number) {
+        return {
+          line: 0,
+          character,
+        }
+      },
     },
     setDecorations,
-    viewColumn: 1,
   }
 }
 
@@ -199,6 +305,19 @@ function createEditor() {
 function setupTest() {
   vi.clearAllMocks()
   vi.resetModules()
+  executeColors.mockImplementation(() =>
+    configSnapshot.enableColorPicker === true
+      ? [
+          {
+            color: { red: 1, green: 0, blue: 0, alpha: 1 },
+            range: {
+              start: { line: 0, character: 0 },
+              end: { line: 0, character: 4 },
+            },
+          },
+        ]
+      : [],
+  )
   getterWatchers.clear()
   configSnapshot = {
     enable: true,
@@ -230,12 +349,11 @@ function setupTest() {
 /**
  * Advance two microtask turns for pending highlight promises.
  */
-async function flushPromises() {
-  await Promise.resolve()
-  await Promise.resolve()
+function flushPromises() {
+  return setImmediate()
 }
 
-describe(shouldTrackDocument, () => {
+describe('editable document selection', () => {
   it('tracks regular editable documents', () => {
     expect(shouldTrackDocument(createDocument('file'))).toBe(true)
     expect(shouldTrackDocument(createDocument('untitled'))).toBe(true)
@@ -249,13 +367,608 @@ describe(shouldTrackDocument, () => {
   })
 })
 
+async function setupDotEditor() {
+  setupTest()
+  Object.assign(configSnapshot, {
+    markerType: 'dot-before',
+    enableColorPicker: true,
+    markRuler: false,
+  })
+  const editor = createEditor()
+  const doc = Object.assign(editor.document, {
+    version: 1,
+    getText: vi.fn<() => string>(() => documentTextRef.value),
+  })
+  const split = { ...editor, setDecorations: vi.fn<typeof setDecorations>() }
+
+  documentTextRef = createRef('#abc')
+  visibleEditorsRef = createRef<unknown[]>([editor, split])
+
+  const { useColorHighlight } =
+    await import('../../../src/features/highlight/use-color-highlight')
+  const { provideDocumentColors } =
+    await import('../../../src/features/color-provider/document-color-provider')
+  const { coordinateSwatches } =
+    await import('../../../src/features/color-provider/swatch-coverage')
+  const source = fromPartial<Parameters<typeof provideDocumentColors>[0]>(doc)
+  const refresh = vi.fn<DisposeFn>()
+  const request = async () => {
+    const colors = await provideDocumentColors(
+      source,
+      fromPartial({ isCancellationRequested: false }),
+    )
+
+    return coordinateSwatches(source, colors, refresh)
+  }
+
+  executeColors.mockImplementation(request)
+
+  return {
+    doc,
+    split,
+    request,
+    refresh,
+    useColorHighlight,
+  }
+}
+
+describe('shared document scans', () => {
+  it('backs off idle dot checks across splits and stops after the last editor closes', async () => {
+    const { useColorHighlight, split } = await setupDotEditor()
+
+    configSnapshot.enableColorPicker = false
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+    ])
+    executeColors.mockResolvedValue([])
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      expect(executeColors).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1499)
+      expect(executeColors).toHaveBeenCalledTimes(2)
+      expect(split.setDecorations).toHaveBeenCalledTimes(1)
+      visibleEditorsRef.value = [split]
+      await vi.advanceTimersByTimeAsync(1)
+      expect(executeColors).toHaveBeenCalledTimes(3)
+      expect(asyncStrategy).toHaveBeenCalledTimes(1)
+      visibleEditorsRef.value = []
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(executeColors).toHaveBeenCalledTimes(3)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    [1, 4],
+    [1000, 2],
+  ])(
+    'bounds background work for %i matches and checks again on focus',
+    async (count, total) => {
+      const { useColorHighlight } = await setupDotEditor()
+
+      configSnapshot.enableColorPicker = false
+      documentTextRef.value = '#abc '.repeat(count)
+      asyncStrategy.mockResolvedValue(
+        Array.from({ length: count }, (_, i) => ({
+          start: i * 5,
+          end: i * 5 + 4,
+          color: 'rgb(170, 187, 204)',
+        })),
+      )
+      executeColors.mockResolvedValue([])
+      vi.useFakeTimers()
+
+      try {
+        useColorHighlight()
+        await flushPromises()
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(executeColors).toHaveBeenCalledTimes(total)
+        expect(vi.getTimerCount()).toBe(0)
+        changeFocus(false)
+        changeFocus(true)
+        await flushPromises()
+        expect(executeColors).toHaveBeenCalledTimes(total + 1)
+        changeFocus(false)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(executeColors).toHaveBeenCalledTimes(total + 1)
+        changeFocus(true)
+        await flushPromises()
+        expect(executeColors).toHaveBeenCalledTimes(total + 2)
+        expect(asyncStrategy).toHaveBeenCalledTimes(1)
+      } finally {
+        visibleEditorsRef.value = []
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('counts matches before palette truncation and refreshes on activity and extension changes', async () => {
+    const { useColorHighlight } = await setupDotEditor()
+
+    configSnapshot.enableColorPicker = false
+    documentTextRef.value = '#abc '.repeat(1500)
+    asyncStrategy.mockResolvedValue(
+      Array.from({ length: 1500 }, (_, i) => ({
+        start: i * 5,
+        end: i * 5 + 4,
+        color: `rgb(${Math.floor(i / 256)}, ${i % 256}, 0)`,
+      })),
+    )
+    executeColors.mockResolvedValue([])
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(executeColors).toHaveBeenCalledTimes(2)
+      changeActivity(false)
+      changeActivity(true)
+      await flushPromises()
+      expect(executeColors).toHaveBeenCalledTimes(3)
+      changeExtensions()
+      await flushPromises()
+      expect(executeColors).toHaveBeenCalledTimes(4)
+      changeFocus(false)
+      changeExtensions()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(executeColors).toHaveBeenCalledTimes(4)
+      expect(asyncStrategy).toHaveBeenCalledTimes(1)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it('confirms a late result without restarting idle checks', async () => {
+    const { useColorHighlight } = await setupDotEditor()
+
+    configSnapshot.enableColorPicker = false
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+    ])
+    const stalled = Promise.withResolvers<unknown[]>()
+
+    executeColors.mockReturnValueOnce(stalled.promise).mockResolvedValue([
+      {
+        color: abc,
+        range: { start: { character: 0 }, end: { character: 4 } },
+      },
+    ])
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(5500)
+      expect(executeColors).toHaveBeenCalledTimes(1)
+      expect(setDecorations).toHaveBeenCalledTimes(1)
+      stalled.resolve([
+        {
+          color: abc,
+          range: { start: { character: 0 }, end: { character: 4 } },
+        },
+      ])
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(executeColors).toHaveBeenCalledTimes(2)
+      const { getHighlightState } =
+        await import('../../../src/features/highlight/state')
+
+      expect(getHighlightState('file:///tmp/example.css')?.dotCount).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it('coalesces refreshes after timeout and ignores superseded replies', async () => {
+    const { useColorHighlight } = await setupDotEditor()
+
+    configSnapshot.enableColorPicker = false
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+    ])
+    const stalled = Promise.withResolvers<unknown[]>()
+
+    executeColors.mockReturnValueOnce(stalled.promise).mockResolvedValue([])
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(5500)
+      expect(executeColors).toHaveBeenCalledTimes(1)
+      changeExtensions()
+      await flushPromises()
+      expect(executeColors).toHaveBeenCalledTimes(1)
+      stalled.resolve([
+        {
+          color: abc,
+          range: { start: { character: 0 }, end: { character: 4 } },
+        },
+      ])
+      await flushPromises()
+      expect(executeColors).toHaveBeenCalledTimes(2)
+      expect(setDecorations).toHaveBeenCalledTimes(1)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it('reuses a pending query for ruler changes and stops idle checks outside dot mode', async () => {
+    const { useColorHighlight, split } = await setupDotEditor()
+
+    configSnapshot.enableColorPicker = false
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+    ])
+    const pending = Promise.withResolvers<unknown[]>()
+
+    executeColors.mockReturnValue(pending.promise)
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      configSnapshot.markRuler = true
+      triggerGetterWatchers()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(executeColors).toHaveBeenCalledTimes(1)
+      pending.resolve([])
+      await flushPromises()
+      expect(split.setDecorations).toHaveBeenCalledTimes(1)
+      configSnapshot.markerType = 'outline'
+      triggerGetterWatchers()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(executeColors).toHaveBeenCalledTimes(1)
+      expect(split.setDecorations).toHaveBeenCalledTimes(2)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(['background', 'outline', 'foreground', 'underline'])(
+    'yields duplicate native swatches without suppressing the %s decoration',
+    async markerType => {
+      const { request, refresh, useColorHighlight } = await setupDotEditor()
+
+      configSnapshot.markerType = markerType
+      asyncStrategy.mockResolvedValue([
+        { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+      ])
+      const external = {
+        color: abc,
+        range: {
+          start: { line: 0, character: 0 },
+          end: { line: 0, character: 4 },
+        },
+      }
+
+      executeColors.mockImplementation(async () => [
+        external,
+        ...(await request()),
+      ])
+      useColorHighlight()
+      await flushPromises()
+      expect(refresh).toHaveBeenCalledTimes(1)
+      await expect(request()).resolves.toStrictEqual([])
+      expect(setDecorations).toHaveBeenCalledWith(expect.anything(), [
+        external.range,
+      ])
+      visibleEditorsRef.value = []
+    },
+  )
+
+  it('merges only adjacent overview lines while retaining every uncovered dot in each split', async () => {
+    const { doc, split, useColorHighlight } = await setupDotEditor()
+
+    configSnapshot.markRuler = true
+    documentTextRef.value = '#abc\n'.repeat(602)
+    doc.positionAt = offset => ({
+      line: Math.floor(offset / 5),
+      character: offset % 5,
+    })
+    doc.offsetAt = position => position.line * 5 + position.character
+    asyncStrategy.mockResolvedValue(
+      Array.from({ length: 600 }, (_, index) => {
+        const start = (index + 2 * Math.floor(index / 300)) * 5
+
+        return {
+          start,
+          end: start + 4,
+          color: 'rgb(170, 187, 204)',
+        }
+      }),
+    )
+    useColorHighlight()
+    await flushPromises()
+
+    for (const paint of [setDecorations, split.setDecorations]) {
+      expect(paint.mock.calls[0]?.[1]).toHaveLength(100)
+      expect(paint.mock.calls[1]?.[1]).toStrictEqual([
+        expect.objectContaining({
+          start: doc.positionAt(0),
+          end: doc.positionAt(1499),
+        }),
+        expect.objectContaining({
+          start: doc.positionAt(1510),
+          end: doc.positionAt(3009),
+        }),
+      ])
+    }
+
+    configSnapshot.markRuler = false
+    triggerGetterWatchers()
+    await flushPromises()
+    expect(setDecorations).toHaveBeenCalledTimes(3)
+    expect(setDecorations.mock.calls[2]?.[1]).toHaveLength(100)
+    visibleEditorsRef.value = []
+  })
+
+  it('keeps sparse overview marks on the inline type without clearing it on edits', async () => {
+    const { doc, useColorHighlight } = await setupDotEditor()
+
+    configSnapshot.markRuler = true
+    configSnapshot.enableColorPicker = false
+    documentTextRef.value = '#abc\n\n'.repeat(300)
+    doc.positionAt = offset => ({
+      line: 2 * Math.floor(offset / 6),
+      character: offset % 6,
+    })
+    asyncStrategy.mockResolvedValue(
+      Array.from({ length: 300 }, (_, index) => ({
+        start: index * 6,
+        end: index * 6 + 4,
+        color: 'rgb(170, 187, 204)',
+      })),
+    )
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      doc.version++
+      documentTextRef.value += 'x'
+      await vi.advanceTimersByTimeAsync(150)
+      expect(setDecorations).toHaveBeenCalledTimes(2)
+      expect(setDecorations.mock.calls[0]?.[1]).toHaveLength(300)
+      expect(setDecorations.mock.calls[1]?.[1]).toHaveLength(300)
+      expect(setDecorations.mock.calls[1]?.[0]).toBe(
+        setDecorations.mock.calls[0]?.[0],
+      )
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it('refreshes native swatches when settings change the results without an edit', async () => {
+    const { useColorHighlight, request, doc } = await setupDotEditor()
+    const refresh = vi.fn<DisposeFn>()
+    const hex = { start: 0, end: 4, color: 'rgb(170, 187, 204)' }
+    const red = { start: 5, end: 8, color: 'rgb(255, 0, 0)' }
+
+    documentTextRef.value = '#abc red'
+    asyncStrategy
+      .mockReturnValueOnce([hex])
+      .mockReturnValueOnce([hex, red])
+      .mockReturnValueOnce([hex, red])
+      .mockReturnValueOnce([hex])
+    useColorHighlight(undefined, refresh)
+    await flushPromises()
+    expect(refresh).not.toHaveBeenCalled()
+
+    configSnapshot.matchWords = true
+    triggerGetterWatchers()
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await expect(request()).resolves.toHaveLength(2)
+
+    configSnapshot.useARGB = true
+    triggerGetterWatchers()
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(1)
+
+    configSnapshot.matchWords = false
+    triggerGetterWatchers()
+    await flushPromises()
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await expect(request()).resolves.toHaveLength(1)
+    expect(doc.version).toBe(1)
+    visibleEditorsRef.value = []
+  })
+
+  it('shares one dense scan across splits, aggregate callbacks and subsequent picker requests', async () => {
+    const { doc, split, request, refresh, useColorHighlight } =
+      await setupDotEditor()
+    const count = 12_000
+
+    documentTextRef.value = '#abc '.repeat(count)
+    asyncStrategy.mockResolvedValue(
+      Array.from({ length: count }, (_, index) => ({
+        start: index * 5,
+        end: index * 5 + 4,
+        color: 'rgb(170, 187, 204)',
+      })),
+    )
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      expect(asyncStrategy).toHaveBeenCalledTimes(1)
+      expect(executeColors).toHaveBeenCalledTimes(1)
+      expect(setDecorations.mock.calls[0]?.[1]).toHaveLength(9500)
+      expect(split.setDecorations).toHaveBeenCalledTimes(1)
+      const later = { ...split, setDecorations: vi.fn<typeof setDecorations>() }
+
+      visibleEditorsRef.value = [split, later]
+      expect(later.setDecorations).toHaveBeenCalledTimes(1)
+      const results = await Promise.all(Array.from({ length: 20 }, request))
+
+      expect(results[0]).toHaveLength(10_000)
+      expect(results[19]).toBe(results[0])
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(executeColors).toHaveBeenCalledTimes(2)
+      expect(asyncStrategy).toHaveBeenCalledTimes(1)
+      expect(doc.getText).toHaveBeenCalledTimes(1)
+      expect(refresh).not.toHaveBeenCalled()
+      expect(split.setDecorations).toHaveBeenCalledTimes(1)
+      expect(later.setDecorations).toHaveBeenCalledTimes(1)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels superseded picker results and only scans the final edit across splits', async () => {
+    const { doc, request, useColorHighlight } = await setupDotEditor()
+
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+    ])
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      const requests = []
+
+      for (let index = 0; index < 40; index++) {
+        doc.version++
+        documentTextRef.value = `#abc ${index}`
+        requests.push(request())
+        await vi.advanceTimersByTimeAsync(5)
+      }
+
+      expect(asyncStrategy).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(100)
+      const results = await Promise.all(requests)
+
+      expect(results.slice(0, -1).flat()).toHaveLength(0)
+      expect(results.at(-1)).toHaveLength(1)
+      expect(asyncStrategy).toHaveBeenCalledTimes(2)
+      expect(executeColors).toHaveBeenCalledTimes(2)
+      expect(doc.getText).toHaveBeenCalledTimes(2)
+      visibleEditorsRef.value = []
+      await vi.runAllTimersAsync()
+      expect(executeColors).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('skips detector and host work for oversized documents, including picker requests', async () => {
+    const { doc, request, useColorHighlight } = await setupDotEditor()
+
+    documentTextRef.value = 'x'.repeat(1_000_001)
+    useColorHighlight()
+    await expect(request()).resolves.toStrictEqual([])
+    expect(doc.getText).toHaveBeenCalledTimes(1)
+    expect(asyncStrategy).not.toHaveBeenCalled()
+    expect(executeColors).not.toHaveBeenCalled()
+    visibleEditorsRef.value = []
+  })
+})
+
 describe('useColorHighlight', () => {
+  it.each(['background', 'foreground', 'outline', 'underline'])(
+    'preserves %s with the picker enabled',
+    async markerType => {
+      setupTest()
+      Object.assign(configSnapshot, {
+        markerType,
+        enableColorPicker: true,
+        markRuler: false,
+      })
+      asyncStrategy.mockResolvedValue([
+        { start: 0, end: 4, color: 'rgb(255, 0, 0)' },
+      ])
+      documentTextRef = createRef('#f00')
+      visibleEditorsRef = createRef<unknown[]>([createEditor()])
+      const { useColorHighlight } =
+        await import('../../../src/features/highlight/use-color-highlight')
+
+      useColorHighlight()
+      await flushPromises()
+      expect(setDecorations).toHaveBeenCalledWith(expect.anything(), [
+        { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } },
+      ])
+    },
+  )
+
+  it.each(['before', 'after'])(
+    'keeps read-only %s dots and ruler marks for the same color',
+    async side => {
+      setupTest()
+      const markerType = `dot-${side}`
+
+      Object.assign(configSnapshot, { markerType, enableColorPicker: true })
+      const color = 'rgb(255, 0, 0)'
+
+      asyncStrategy.mockResolvedValue([
+        { start: 0, end: 4, color },
+        { start: 5, end: 13, color, editMode: 'read-only' },
+      ])
+      documentTextRef = createRef('#f00 var(--x)')
+      visibleEditorsRef = createRef<unknown[]>([createEditor()])
+      const { useColorHighlight } =
+        await import('../../../src/features/highlight/use-color-highlight')
+
+      useColorHighlight()
+      await flushPromises()
+      expect(createTextEditorDecorationType).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          [side]: expect.anything() as unknown,
+          overviewRulerColor: color,
+        }),
+      )
+      expect(createTextEditorDecorationType).toHaveBeenNthCalledWith(2, {
+        overviewRulerColor: color,
+        overviewRulerLane: 2,
+      })
+      expect(setDecorations).toHaveBeenNthCalledWith(1, expect.anything(), [
+        { start: { line: 0, character: 5 }, end: { line: 0, character: 13 } },
+      ])
+      expect(setDecorations).toHaveBeenNthCalledWith(2, expect.anything(), [
+        { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } },
+      ])
+
+      configSnapshot.markRuler = false
+      triggerGetterWatchers()
+      await flushPromises()
+      expect(setDecorations).toHaveBeenLastCalledWith(expect.anything(), [
+        { start: { line: 0, character: 5 }, end: { line: 0, character: 13 } },
+      ])
+
+      configSnapshot.enableColorPicker = false
+      triggerGetterWatchers()
+      await flushPromises()
+      expect(setDecorations).toHaveBeenLastCalledWith(expect.anything(), [
+        expect.anything(),
+        expect.anything(),
+      ])
+    },
+  )
+
   it('does not apply async results after the editor is no longer visible', async () => {
     setupTest()
     const { promise, resolve } = Promise.withResolvers<ColorMatch[]>()
+
     asyncStrategy.mockReturnValue(promise)
 
     const editor = createEditor()
+
     documentTextRef = createRef('.box { color: #ff0000; }')
     visibleEditorsRef = createRef<unknown[]>([editor])
 
@@ -280,6 +993,7 @@ describe('useColorHighlight', () => {
     vi.useFakeTimers()
 
     const { promise, resolve } = Promise.withResolvers<ColorMatch[]>()
+
     asyncStrategy.mockReturnValue(promise)
 
     const editor = createEditor()
@@ -292,6 +1006,7 @@ describe('useColorHighlight', () => {
 
     useColorHighlight()
     const strategyCalls = asyncStrategy.mock.calls
+
     expect(strategyCalls).toHaveLength(1)
 
     documentTextRef.value = ''
@@ -310,6 +1025,7 @@ describe('useColorHighlight', () => {
     vi.useFakeTimers()
     const { promise, resolve } = Promise.withResolvers<ColorMatch[]>()
     const strategy = vi.fn<ColorDetector>(() => promise)
+
     strategyList = [strategy]
 
     documentTextRef = createRef('.box { color: #ff0000; }')
@@ -320,6 +1036,7 @@ describe('useColorHighlight', () => {
 
     useColorHighlight()
     const initialSignal = strategy.mock.calls[0]?.[1]?.signal
+
     expect(initialSignal?.isCancellationRequested).toBe(false)
 
     documentTextRef.value = '.box { color: #0000ff; }'
@@ -339,11 +1056,13 @@ describe('useColorHighlight', () => {
     setupTest()
     vi.useFakeTimers()
     const pending = Promise.withResolvers<ColorMatch[]>()
+
     asyncStrategy.mockReturnValueOnce(pending.promise).mockResolvedValue([])
     documentTextRef = createRef('#ff0000')
     visibleEditorsRef = createRef<unknown[]>([createEditor()])
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
 
     documentTextRef.value = 'prefix #00ff00'
@@ -366,6 +1085,7 @@ describe('useColorHighlight', () => {
     visibleEditorsRef = createRef<unknown[]>([createEditor()])
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
     await flushPromises()
 
@@ -410,6 +1130,7 @@ describe('useColorHighlight', () => {
     const successfulStrategy = vi.fn<ColorDetector>(() => [
       { start: 14, end: 21, color: 'rgb(255, 0, 0)' },
     ])
+
     strategyList = [failingStrategy, successfulStrategy]
 
     documentTextRef = createRef('.box { color: #ff0000; }')
@@ -462,6 +1183,7 @@ describe('useColorHighlight', () => {
       colors: ['rgb(255, 0, 0)', 'rgb(0, 0, 255)'],
       languageId: 'css',
       matchCount: 3,
+      dotCount: 0,
       uri: 'file:///tmp/example.css',
     })
   })
@@ -474,6 +1196,7 @@ describe('useColorHighlight', () => {
     ])
 
     const editor = createEditor()
+
     documentTextRef = createRef('.box { color: #ff0000; }')
     visibleEditorsRef = createRef<unknown[]>([editor])
 
@@ -495,11 +1218,100 @@ describe('useColorHighlight', () => {
     vi.useRealTimers()
   })
 
+  it.each([
+    ['background', '1px dashed #000000'],
+    ['outline', '2px dashed rgb(45, 212, 191)'],
+  ])(
+    'refreshes %s when only the alpha byte changes',
+    async (markerType, border) => {
+      setupTest()
+      configSnapshot.markerType = markerType
+      configSnapshot.markRuler = false
+      documentTextRef = createRef('#2dd4bfff')
+      visibleEditorsRef = createRef<unknown[]>([createEditor()])
+      const opaque = { dispose: vi.fn<DisposeFn>() }
+
+      createTextEditorDecorationType.mockReturnValueOnce(opaque)
+      asyncStrategy
+        .mockResolvedValueOnce([
+          { start: 0, end: 9, color: 'rgb(45, 212, 191)' },
+        ])
+        .mockResolvedValueOnce([
+          { start: 0, end: 9, color: 'rgba(45, 212, 191, 0.502)' },
+        ])
+      const { useColorHighlight } =
+        await import('../../../src/features/highlight/use-color-highlight')
+
+      vi.useFakeTimers()
+
+      try {
+        useColorHighlight()
+        await flushPromises()
+        documentTextRef.value = '#2dd4bf80'
+        await vi.advanceTimersByTimeAsync(100)
+        await flushPromises()
+
+        expect(opaque.dispose).toHaveBeenCalledTimes(1)
+        expect(createTextEditorDecorationType).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ border, borderRadius: '3px' }),
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('replaces cached alpha markers when the same editor switches to outline', async () => {
+    setupTest()
+    const originalMarkers = Array.from({ length: 3 }, () => ({
+      dispose: vi.fn<DisposeFn>(),
+    }))
+
+    for (const marker of originalMarkers) {
+      createTextEditorDecorationType.mockReturnValueOnce(marker)
+    }
+
+    documentTextRef = createRef('#ff0000 #ff000080 #ff000000')
+    visibleEditorsRef = createRef<unknown[]>([createEditor()])
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 7, color: 'rgb(255, 0, 0)' },
+      { start: 8, end: 17, color: 'rgba(255, 0, 0, 0.502)' },
+      { start: 18, end: 27, color: 'rgba(255, 0, 0, 0)' },
+    ])
+    const { useColorHighlight } =
+      await import('../../../src/features/highlight/use-color-highlight')
+
+    useColorHighlight()
+    await flushPromises()
+    expect(createTextEditorDecorationType).toHaveBeenCalledTimes(3)
+
+    configSnapshot.markerType = 'outline'
+    triggerGetterWatchers()
+    await flushPromises()
+
+    expect(createTextEditorDecorationType).toHaveBeenCalledTimes(6)
+
+    for (const stroke of ['solid', 'dashed', 'dotted']) {
+      expect(createTextEditorDecorationType).toHaveBeenCalledWith(
+        expect.objectContaining({
+          border: `2px ${stroke} rgb(255, 0, 0)`,
+          borderRadius: '3px',
+        }),
+      )
+    }
+
+    for (const marker of originalMarkers) {
+      expect(marker.dispose).toHaveBeenCalledTimes(1)
+    }
+  })
+
   it('disposes decoration types for colors absent from the latest run', async () => {
     setupTest()
     vi.useFakeTimers()
     const redDecoration = { dispose: vi.fn<DisposeFn>() }
     const blueDecoration = { dispose: vi.fn<DisposeFn>() }
+
     createTextEditorDecorationType
       .mockReturnValueOnce(redDecoration)
       .mockReturnValueOnce(blueDecoration)
@@ -508,6 +1320,7 @@ describe('useColorHighlight', () => {
       .mockResolvedValueOnce([{ start: 14, end: 21, color: 'rgb(0, 0, 255)' }])
 
     const editor = createEditor()
+
     documentTextRef = createRef('.box { color: #ff0000; }')
     visibleEditorsRef = createRef<unknown[]>([editor])
 
@@ -539,14 +1352,9 @@ describe('useColorHighlight', () => {
     useColorHighlight()
     await flushPromises()
 
-    expect(
-      stringifySpy.mock.calls.some(
-        ([value]) =>
-          isPlainObject(value) &&
-          'text' in value &&
-          value.text === '.box { color: #ff0000; }',
-      ),
-    ).toBe(false)
+    expect(stringifySpy.mock.calls.some(([value]) => hasText(value))).toBe(
+      false,
+    )
 
     stringifySpy.mockRestore()
   })
@@ -554,6 +1362,7 @@ describe('useColorHighlight', () => {
   it('disposes document text watcher when editor is no longer visible', async () => {
     setupTest()
     const editor = createEditor()
+
     documentTextRef = createRef('.box { color: #ff0000; }')
     visibleEditorsRef = createRef<unknown[]>([editor])
 
@@ -578,10 +1387,12 @@ describe('useColorHighlight', () => {
       ...createEditor(),
       setDecorations: vi.fn<typeof setDecorations>(),
     }
+
     documentTextRef = createRef('#f00')
     visibleEditorsRef = createRef<unknown[]>([first])
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
     await flushPromises()
 
@@ -598,6 +1409,7 @@ describe('useColorHighlight', () => {
   it('registers only one extension deactivate handler', async () => {
     setupTest()
     const editor = createEditor()
+
     documentTextRef = createRef('.box { color: #ff0000; }')
     visibleEditorsRef = createRef<unknown[]>([editor])
 
@@ -620,6 +1432,7 @@ describe('useColorHighlight', () => {
 
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
 
     await flushPromises()
@@ -644,6 +1457,7 @@ describe('useColorHighlight', () => {
 
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
     await flushPromises()
 
@@ -675,6 +1489,7 @@ describe('useColorHighlight', () => {
 
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
     await flushPromises()
 
@@ -700,8 +1515,8 @@ describe('useColorHighlight', () => {
     setupTest()
     asyncStrategy.mockResolvedValue([])
     const ansiPalette = { red: '#ff0000' }
-    configSnapshot.get = (key: string) =>
-      key === 'ansiPalette' ? ansiPalette : undefined
+
+    configSnapshot.get = (key: string) => readPalette(key, ansiPalette)
     Object.defineProperty(configSnapshot, 'ansiPalette', {
       configurable: true,
       get() {
@@ -713,6 +1528,7 @@ describe('useColorHighlight', () => {
 
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
     await flushPromises()
 
@@ -733,9 +1549,9 @@ describe('useColorHighlight', () => {
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
 
-    const useColorHighlightWithDependencies = useColorHighlight as unknown as (
-      revision: TestRef<number>,
-    ) => void
+    const useColorHighlightWithDependencies =
+      fromPartial<(revision: TestRef<number>) => void>(useColorHighlight)
+
     useColorHighlightWithDependencies(dependencyRevision)
     await flushPromises()
 
@@ -755,6 +1571,7 @@ describe('useColorHighlight', () => {
 
     const { useColorHighlight } =
       await import('../../../src/features/highlight/use-color-highlight')
+
     useColorHighlight()
 
     await flushPromises()
@@ -790,3 +1607,15 @@ describe('useColorHighlight', () => {
     )
   })
 })
+
+function readPalette(key: string, ansiPalette: { red: string }) {
+  return key === 'ansiPalette' ? ansiPalette : undefined
+}
+
+function hasText(value: unknown) {
+  return (
+    isPlainObject(value) &&
+    'text' in value &&
+    value.text === '.box { color: #ff0000; }'
+  )
+}

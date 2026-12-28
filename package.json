@@ -5,7 +5,7 @@
   "private": true,
   "description": "Highlight and preview colors in multiple formats across code, comments, and strings.",
   "categories": [
-    "Other"
+    "Visualization"
   ],
   "keywords": [
     "color",
@@ -76,7 +76,7 @@
     "test:all": "run-s test:unit test:e2e",
     "test:e2e": "pnpm build && run-s test:e2e:electron test:e2e:web",
     "test:e2e:electron": "node tests/e2e/run.ts",
-    "test:e2e:web": "vscode-test-web --headless --browser=chromium --quality=stable --extensionDevelopmentPath=. --extensionTestsPath=dist/web-test.cjs --extensionPath=tests/fixtures/native-languages playground",
+    "test:e2e:web": "node tests/e2e/run-web.ts --headless --browser=chromium --quality=stable --extensionDevelopmentPath=. --extensionTestsPath=dist/web-test.cjs --extensionPath=tests/fixtures/native-languages playground",
     "test:package": "node tests/e2e/package.ts",
     "test:unit": "vitest",
     "typecheck": "tsc --noEmit",
@@ -90,6 +90,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@total-typescript/shoehorn": "^0.1.2",
     "@types/node": "^26.6.12",
     "@types/vscode": "1.116.0",
     "@vscode/test-electron": "^3.1.0",
@@ -487,6 +488,10 @@
     "onStartupFinished"
   ],
   "icon": "./res/icon.png",
+  "galleryBanner": {
+    "color": "#101e36",
+    "theme": "dark"
+  },
   "preview": true,
   "engines": {
     "vscode": "^1.116.0"
