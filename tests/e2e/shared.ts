@@ -31,6 +31,8 @@ const REQUIRED_COMMANDS = [
   'color-highlight.checkColorContrast',
 ] as const
 
+export type ReportProgress = (message: string) => void
+
 interface HighlightState {
   readonly colorCount: number
   readonly colors: readonly string[]

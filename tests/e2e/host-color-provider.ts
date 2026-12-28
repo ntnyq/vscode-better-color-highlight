@@ -17,6 +17,7 @@ import {
   waitForConfigValue,
   waitForHighlightState,
 } from './shared.ts'
+import type { ReportProgress } from './shared.ts'
 
 const CONFIG_SECTION = 'color-highlight'
 
@@ -119,7 +120,10 @@ async function afterProviderChange(document: TextDocument, dots: number) {
   await waitForHighlightState(document.uri.toString(), 3, dots)
 }
 
-export async function assertProviderChanges(document: TextDocument) {
+export async function assertProviderChanges(
+  document: TextDocument,
+  report: ReportProgress,
+) {
   const uri = document.uri.toString()
 
   await afterProviderChange(document, 0)
@@ -131,9 +135,12 @@ export async function assertProviderChanges(document: TextDocument) {
   const target = ConfigurationTarget.Workspace
 
   try {
+    report('Color provider boundary cases')
     await assertBoundaryCases(document, base, editor)
     await editor.update(key, 'never', target, true)
-    await assertPartialAndSlowProviders(document)
+    await assertPartialAndSlowProviders(document, report)
+
+    report('Resource and language decorator settings')
 
     for (const resource of ['always', 'never', 'auto']) {
       await base.update(key, resource, target)
@@ -435,7 +442,10 @@ async function assertBoundaryCases(
 
 // Under resource auto, an exact subset of the fallback colors belongs to
 // another provider. It must survive a language-level never override.
-async function assertPartialAndSlowProviders(original: TextDocument) {
+async function assertPartialAndSlowProviders(
+  original: TextDocument,
+  report: ReportProgress,
+) {
   const doc = await workspace.openTextDocument({
     language: 'plaintext',
     content: '#f00 #abc',
@@ -457,9 +467,13 @@ async function assertPartialAndSlowProviders(original: TextDocument) {
     await workspace
       .getConfiguration('editor')
       .update('defaultColorDecorators', 'never', ConfigurationTarget.Workspace)
+    report('Slow provider timeout without edits')
     await assertSlowProvider(0)
+    report('Slow provider timeout with five edits')
     await assertSlowProvider(5)
+    report('Provider recovery after timeout')
     await assertProviderRecovery(false)
+    report('Provider replacement while blocked')
     await assertProviderRecovery(true)
   } finally {
     await window.showTextDocument(original)

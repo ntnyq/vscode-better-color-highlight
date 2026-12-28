@@ -1,19 +1,8 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Uri, commands, extensions, window, workspace } from 'vscode'
-import { assertAndroidResourceNavigation } from '../android-resource-navigation.ts'
-import { assertNativeColorEditing } from '../native-color-editing.ts'
-import {
-  activateExtension,
-  assertAbsoluteColorHighlighting,
-  assertAlphaMarkers,
-  assertInMemoryAnsiHighlighting,
-  assertInMemoryCssHighlighting,
-  assertInMemoryContrastDiagnostic,
-  assertRequiredCommands,
-  assertRelativeColorHighlighting,
-  waitForHighlightState,
-} from '../shared.ts'
+import { runSuite } from '../run-suite.ts'
+import { waitForHighlightState } from '../shared.ts'
 
 const EXTENSION_ID = 'ntnyq.vscode-better-color-highlight'
 const CONFIG_SECTION = 'color-highlight'
@@ -37,21 +26,14 @@ async function waitForConfigValue(key: string, expected: unknown) {
   assert.equal(workspace.getConfiguration(CONFIG_SECTION).get(key), expected)
 }
 
-/**
- * Run desktop smoke checks for commands, highlighting, and configuration.
- */
-export async function run() {
-  await activateExtension()
-  await assertRequiredCommands()
-  await assertInMemoryCssHighlighting()
-  await assertAlphaMarkers()
-  await assertRelativeColorHighlighting()
-  await assertAbsoluteColorHighlighting()
-  await assertInMemoryAnsiHighlighting()
-  await assertInMemoryContrastDiagnostic()
-  await assertNativeColorEditing()
-  await assertAndroidResourceNavigation()
+export function run() {
+  return runSuite('desktop', [
+    ['Disable and enable highlighting', assertEnableCommands],
+    ['Playground CSS highlighting', assertPlaygroundHighlighting],
+  ])
+}
 
+async function assertEnableCommands() {
   const extension = extensions.getExtension(EXTENSION_ID)
 
   assert.ok(extension, `Expected ${EXTENSION_ID} to be installed`)
@@ -61,7 +43,9 @@ export async function run() {
 
   await commands.executeCommand('color-highlight.enable')
   await waitForConfigValue('enable', true)
+}
 
+async function assertPlaygroundHighlighting() {
   const folder = workspace.workspaceFolders?.[0]
 
   assert.ok(folder, 'Expected the isolated playground workspace')

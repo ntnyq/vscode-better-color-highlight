@@ -25,6 +25,7 @@ import {
   waitForConfigValue,
   waitForHighlightState,
 } from './shared.ts'
+import type { ReportProgress } from './shared.ts'
 
 const CONFIG_SECTION = 'color-highlight'
 const ALPHA_COMMAND = 'color-highlight.adjustColorAlpha'
@@ -469,7 +470,7 @@ const NATIVE_COLOR_FIXTURES: readonly NativeColorFixture[] = [
  * Exercise registered picker and hover providers plus actual document edits
  * in both desktop and Web hosts, restoring settings even when a check fails.
  */
-export async function assertNativeColorEditing() {
+export async function assertNativeColorEditing(report: ReportProgress) {
   const config = workspace.getConfiguration(CONFIG_SECTION)
   const previousSettings = EDITING_SETTINGS.map(key => ({
     key,
@@ -483,7 +484,9 @@ export async function assertNativeColorEditing() {
       await waitForConfigValue(key, true)
     }
 
-    await assertNativeDots()
+    report('Native color decorators')
+    await assertNativeDots(report)
+    report('CSS and YAML reference hovers')
     await assertReferenceHover(
       'css.css',
       'var(--root-brand)',
@@ -497,8 +500,11 @@ export async function assertNativeColorEditing() {
       'palette.primary',
     )
 
-    for (const fixture of NATIVE_COLOR_FIXTURES) {
+    for (const [index, fixture] of NATIVE_COLOR_FIXTURES.entries()) {
       for (const endOfLine of [EndOfLine.LF, EndOfLine.CRLF]) {
+        report(
+          `Fixture ${index + 1}/${NATIVE_COLOR_FIXTURES.length} (${endOfLine === EndOfLine.LF ? 'LF' : 'CRLF'}) ${fixture.name}`,
+        )
         await assertNativeColorFixture(fixture, endOfLine)
       }
     }
@@ -511,7 +517,7 @@ export async function assertNativeColorEditing() {
 }
 
 /** Exercise live configuration changes on one unchanged document in both hosts. */
-async function assertNativeDots() {
+async function assertNativeDots(report: ReportProgress) {
   const config = workspace.getConfiguration(CONFIG_SECTION)
   const editor = workspace.getConfiguration('editor')
   const target = ConfigurationTarget.Workspace
@@ -552,7 +558,8 @@ async function assertNativeDots() {
     await assertPickerSettings(document)
     await assertRulerReuse(document)
     await assertCompetingProviders(document)
-    await assertProviderChanges(document)
+    await assertProviderChanges(document, report)
+    report('Host color picker')
     await assertHostPickerUnchanged(document)
     await config.update('enableColorPicker', true, target)
     await waitForHighlightState(uri, 3, 0)
