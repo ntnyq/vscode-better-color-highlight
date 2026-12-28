@@ -1,3 +1,4 @@
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 import type { ResolvedContrastPair } from '../../../src/features/contrast/types'
@@ -53,27 +54,21 @@ class DiagnosticRelatedInformation {
   }
 }
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      Diagnostic,
-      DiagnosticRelatedInformation,
-      DiagnosticSeverity: { Warning: 1 },
-      Location,
-      Range,
-    }) as unknown as Partial<typeof Vscode>,
-)
+vi.mock('vscode', () => ({
+  Diagnostic,
+  DiagnosticRelatedInformation,
+  DiagnosticSeverity: { Warning: 1 },
+  Location,
+  Range,
+}))
 
 const uri = { toString: () => 'file:///colors.css' }
 const document = {
   positionAt: (offset: number) => new Position(0, offset),
   uri,
 }
-const typedDocument = document as unknown as Pick<
-  Vscode.TextDocument,
-  'positionAt' | 'uri'
->
+const typedDocument =
+  fromPartial<Pick<Vscode.TextDocument, 'positionAt' | 'uri'>>(document)
 
 /**
  * Create a resolved contrast pair fixture with fixed source ranges.
@@ -123,7 +118,7 @@ describe('createContrastDiagnosticEntries', () => {
         message: 'Background color',
       },
     ])
-    expect(Object.keys(entry.diagnostic).sort()).toStrictEqual([
+    expect(Object.keys(entry.diagnostic).toSorted()).toStrictEqual([
       'code',
       'message',
       'range',

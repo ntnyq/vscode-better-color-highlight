@@ -32,8 +32,11 @@ export function parseCssDeclarationValue(
   const value = rawValue.trim()
   const importantSuffix = value.match(IMPORTANT_SUFFIX_REGEX)
 
-  if (!importantSuffix || importantSuffix.index === undefined) {
-    return { isImportant: false, value }
+  if (importantSuffix?.index === undefined) {
+    return {
+      isImportant: false,
+      value,
+    }
   }
 
   return {

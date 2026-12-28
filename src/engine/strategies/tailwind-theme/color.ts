@@ -27,17 +27,19 @@ export function resolveTailwindColorValueImmediately(
   value: string,
 ): string | null {
   const normalized = value.trim()
-  const functional = findColorFunctions(normalized)[0]
+  const functional = findColorFunctions(normalized).at(0)
 
   if (functional?.start === 0 && functional.end === normalized.length) {
     return functional.color
   }
 
-  const hex = findHexRGBA(normalized)[0]
+  const hex = findHexRGBA(normalized).at(0)
+
   if (hex?.start === 0 && hex.end === normalized.length) {
     return hex.color
   }
 
   const named = NAMED_COLORS.get(normalized.toLowerCase())
+
   return named ? rgbString(named[0], named[1], named[2]) : null
 }

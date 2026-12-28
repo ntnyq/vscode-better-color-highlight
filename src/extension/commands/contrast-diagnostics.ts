@@ -25,14 +25,15 @@ const STALE_WARNING = 'These color diagnostics are no longer current.'
  * @param value - Serialized diagnostic location and version to validate before
  *   comparing colors.
  */
-export async function checkContrastDiagnosticPair(
-  value: unknown,
-): Promise<void> {
+export async function checkContrastDiagnosticPair(value: unknown) {
   const resolved = await resolveStoredDiagnostic(value)
+
   if (!resolved) {
     return
   }
+
   const { document, entry } = resolved
+
   await vscodeCommands.executeCommand(commands.checkColorContrast, {
     background: toSelection(document, entry.pair.background),
     foreground: toSelection(document, entry.pair.foreground),
@@ -48,17 +49,20 @@ export async function checkContrastDiagnosticPair(
 export async function revealContrastDiagnosticColor(
   value: unknown,
   role: 'background' | 'foreground',
-): Promise<void> {
+) {
   const resolved = await resolveStoredDiagnostic(value)
+
   if (!resolved) {
     return
   }
+
   const color = resolved.entry.pair[role]
   const range = new Range(
     resolved.document.positionAt(color.range.start),
     resolved.document.positionAt(color.range.end),
   )
   const editor = await window.showTextDocument(resolved.document)
+
   editor.selection = new Selection(range.start, range.end)
   editor.revealRange(range)
 }
@@ -69,12 +73,11 @@ export async function revealContrastDiagnosticColor(
  * @param value - Current diagnostic key required before changing the workspace
  *   setting.
  */
-export async function disableContrastDiagnostics(
-  value: unknown,
-): Promise<void> {
+export async function disableContrastDiagnostics(value: unknown) {
   if (!(await resolveStoredDiagnostic(value))) {
     return
   }
+
   await workspace
     .getConfiguration('color-highlight')
     .update('enableContrastDiagnostics', false, ConfigurationTarget.Workspace)
@@ -90,20 +93,26 @@ async function resolveStoredDiagnostic(
   | undefined
 > {
   const payload = getPayload(value)
+
   if (!payload) {
     await warnStale()
+
     return undefined
   }
+
   try {
     const requestedUri = Uri.parse(payload.uri)
     const document = await workspace.openTextDocument(requestedUri)
+
     if (
       document.uri.toString() !== payload.uri ||
       document.version !== payload.version
     ) {
       await warnStale()
+
       return undefined
     }
+
     const diagnosticRange = new Range(
       payload.range.start.line,
       payload.range.start.character,
@@ -115,17 +124,24 @@ async function resolveStoredDiagnostic(
       document.version,
       diagnosticRange,
     )
+
     if (
       !entry ||
       !matchesOriginalText(document, entry.pair.foreground) ||
       !matchesOriginalText(document, entry.pair.background)
     ) {
       await warnStale()
+
       return undefined
     }
-    return { document, entry }
+
+    return {
+      document,
+      entry,
+    }
   } catch {
     await warnStale()
+
     return undefined
   }
 }
@@ -143,10 +159,13 @@ function getPayload(
   ) {
     return undefined
   }
+
   const range = value.range
+
   if (!isRecord(range) || !isPosition(range.start) || !isPosition(range.end)) {
     return undefined
   }
+
   return {
     range: { start: range.start, end: range.end },
     uri: value.uri,
@@ -191,6 +210,7 @@ function matchesOriginalText(
   color: ResolvedContrastColor,
 ): boolean {
   const text = document.getText()
+
   if (
     color.range.start < 0 ||
     color.range.end <= color.range.start ||
@@ -198,10 +218,12 @@ function matchesOriginalText(
   ) {
     return false
   }
+
   const range = new Range(
     document.positionAt(color.range.start),
     document.positionAt(color.range.end),
   )
+
   return document.getText(range) === color.originalText
 }
 
@@ -224,6 +246,6 @@ function toSelection(document: TextDocument, color: ResolvedContrastColor) {
 /**
  * Warn that a stored contrast diagnostic is no longer valid.
  */
-async function warnStale(): Promise<void> {
+async function warnStale() {
   await window.showWarningMessage(STALE_WARNING)
 }

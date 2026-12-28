@@ -3,11 +3,13 @@ import {
   parseStaticCall,
   scanStaticCalls,
 } from '../../../../src/engine/strategies/shared/static-call'
+import { requireValue } from '../../../require-value'
 
-describe(scanStaticCalls, () => {
+describe('scanStaticCalls', () => {
   it('retains complete nested calls by default and when nesting is explicit', () => {
     const source = 'Color(factory(")"), /* ) */ 1)'
     const expected = [{ source, start: 0, end: source.length }]
+
     expect(scanStaticCalls(source, /Color\(/gu)).toStrictEqual(expected)
     expect(
       scanStaticCalls(source, /Color\(/gu, { allowNesting: true }),
@@ -17,6 +19,7 @@ describe(scanStaticCalls, () => {
   it('rejects nested calls and recovers later matches when nesting is disabled', () => {
     const valid = 'Color(1, 0, 0)'
     const text = `Color(factory(1), 0, 0); ${valid}`
+
     expect(
       scanStaticCalls(text, /Color\(/gu, { allowNesting: false }),
     ).toStrictEqual([
@@ -26,6 +29,7 @@ describe(scanStaticCalls, () => {
 
   it('ignores parentheses in quoted strings and comments for flat calls', () => {
     const source = `Color("(", '(', /* ( */ 1, // (\n2)`
+
     expect(
       scanStaticCalls(source, /Color\(/gu, { allowNesting: false }),
     ).toStrictEqual([{ source, start: 0, end: source.length }])
@@ -33,6 +37,7 @@ describe(scanStaticCalls, () => {
 
   it('preserves escaped quote handling for flat calls', () => {
     const source = String.raw`Color("escaped \" (", 1)`
+
     expect(
       scanStaticCalls(source, /Color\(/gu, { allowNesting: false }),
     ).toStrictEqual([{ source, start: 0, end: source.length }])
@@ -42,18 +47,22 @@ describe(scanStaticCalls, () => {
 describe('static call comment boundaries', () => {
   it('shares nested-comment boundaries between scanning and argument spans', () => {
     const source = 'Color(1f, /* outer /* inner */ false=2f, ) */ 0f, 0f)'
+
     expect(
       scanStaticCalls(source, /Color\(/gu, { nestedBlockComments: true }),
     ).toStrictEqual([{ source, start: 0, end: source.length }])
     const call = parseStaticCall(source, { nestedBlockComments: true })
+
     expect(call?.args.map(arg => arg.value)).toStrictEqual(['1f', '0f', '0f'])
-    for (const arg of call?.args ?? []) {
+
+    for (const arg of requireValue(call?.args)) {
       expect(source.slice(arg.start, arg.end)).toBe(arg.value)
     }
   })
 
   it('retains non-nested comment semantics by default', () => {
     const source = 'Color(1,/* outer /* inner */2,3)'
+
     expect(parseStaticCall(source)?.args.map(arg => arg.value)).toStrictEqual([
       '1',
       '2',
@@ -87,6 +96,7 @@ describe('static call comment boundaries', () => {
     const matches = scanStaticCalls(text, /Color\(/gu, {
       nestedBlockComments: true,
     })
+
     expect(matches).toStrictEqual([
       { source: valid, start: text.lastIndexOf(valid), end: text.length },
     ])

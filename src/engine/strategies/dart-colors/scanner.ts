@@ -1,3 +1,5 @@
+import { isNonEmptyString } from '../../../shared/guards'
+
 /**
  * Unqualified Dart Color constructor names through the opening parenthesis.
  */
@@ -61,10 +63,18 @@ export function findDartColorConstructorRanges(
   text: string,
 ): DartColorConstructorRange[] {
   const candidates = findDartColorConstructorCandidates(text)
+
   if (candidates.length === 0) {
     return []
   }
 
+  return matchConstructors(candidates, text)
+}
+
+function matchConstructors(
+  candidates: DartColorConstructorCandidate[],
+  text: string,
+) {
   const candidatesByOpenParenthesis = new Map(
     candidates.map(candidate => [candidate.openParenthesis, candidate]),
   )
@@ -75,25 +85,30 @@ export function findDartColorConstructorRanges(
 
   while (index < text.length) {
     const triviaEnd = skipDartTrivia(text, index)
+
     if (triviaEnd > index) {
       index = triviaEnd
       continue
     }
 
     const stringEnd = findDartStringEnd(text, index)
+
     if (stringEnd !== null) {
       index = stringEnd
       continue
     }
 
     const character = text[index]
+
     if (character === '(') {
       openParentheses.push(index)
+
       if (candidatesByOpenParenthesis.has(index)) {
         codeCandidateOpenParentheses.add(index)
       }
     } else if (character === ')') {
       const openParenthesis = openParentheses.pop()
+
       if (
         openParenthesis !== undefined &&
         candidatesByOpenParenthesis.has(openParenthesis)
@@ -101,6 +116,7 @@ export function findDartColorConstructorRanges(
         endsByOpenParenthesis.set(openParenthesis, index + 1)
       }
     }
+
     index++
   }
 
@@ -112,12 +128,14 @@ export function findDartColorConstructorRanges(
       )
       .map(candidate => candidate.openParenthesis),
   )
+
   if (unscopedCandidates.size > 0) {
     findUnscopedParenthesisEnds(text, unscopedCandidates, endsByOpenParenthesis)
   }
 
   return candidates.flatMap(candidate => {
     const end = endsByOpenParenthesis.get(candidate.openParenthesis)
+
     return end === undefined ? [] : [{ ...candidate, end }]
   })
 }
@@ -129,7 +147,7 @@ function findUnscopedParenthesisEnds(
   text: string,
   candidates: ReadonlySet<number>,
   endsByOpenParenthesis: Map<number, number>,
-): void {
+) {
   const openParentheses: number[] = []
 
   for (let index = 0; index < text.length; index++) {
@@ -137,11 +155,13 @@ function findUnscopedParenthesisEnds(
       openParentheses.push(index)
       continue
     }
+
     if (text[index] !== ')') {
       continue
     }
 
     const openParenthesis = openParentheses.pop()
+
     if (openParenthesis !== undefined && candidates.has(openParenthesis)) {
       endsByOpenParenthesis.set(openParenthesis, index + 1)
     }
@@ -165,9 +185,11 @@ export function skipDartTrivia(text: string, start: number): number {
     }
 
     const commentEnd = findDartCommentEnd(text, index)
+
     if (commentEnd === null) {
       break
     }
+
     index = commentEnd
   }
 
@@ -186,6 +208,7 @@ export function stripDartComments(text: string): string {
 
   while (index < text.length) {
     const commentEnd = findDartCommentEnd(text, index)
+
     if (commentEnd === null) {
       result += text[index]
       index++
@@ -210,11 +233,13 @@ function findDartColorConstructorCandidates(
   for (const match of text.matchAll(DART_COLOR_CONSTRUCTOR_HEAD_REGEX)) {
     const prefix = match.groups?.prefix ?? ''
     const head = match.groups?.head
-    if (!head) {
+
+    if (!isNonEmptyString(head)) {
       continue
     }
 
-    const start = (match.index ?? 0) + prefix.length
+    const start = match.index + prefix.length
+
     candidates.push({
       start,
       head,
@@ -235,13 +260,11 @@ function findDartCommentEnd(text: string, start: number): number | null {
 
   if (text[start + 1] === '/') {
     let index = start + 2
-    while (
-      index < text.length &&
-      text[index] !== '\n' &&
-      text[index] !== '\r'
-    ) {
+
+    while (insideLine(index, text)) {
       index++
     }
+
     return index
   }
 
@@ -251,8 +274,9 @@ function findDartCommentEnd(text: string, start: number): number | null {
 
   let index = start + 2
   let depth = 1
+
   while (index < text.length && depth > 0) {
-    if (text[index] === '/' && text[index + 1] === '*') {
+    if (startsBlockComment(text, index)) {
       depth++
       index += 2
     } else if (text[index] === '*' && text[index + 1] === '/') {
@@ -262,7 +286,16 @@ function findDartCommentEnd(text: string, start: number): number | null {
       index++
     }
   }
+
   return index
+}
+
+function startsBlockComment(text: string, index: number) {
+  return text[index] === '/' && text[index + 1] === '*'
+}
+
+function insideLine(index: number, text: string) {
+  return index < text.length && text[index] !== '\n' && text[index] !== '\r'
 }
 
 /**
@@ -270,6 +303,7 @@ function findDartCommentEnd(text: string, start: number): number | null {
  */
 function findDartStringEnd(text: string, start: number): number | null {
   const quote = text[start]
+
   if (quote !== "'" && quote !== '"') {
     return null
   }
@@ -278,9 +312,7 @@ function findDartStringEnd(text: string, start: number): number | null {
     ? quote.repeat(3)
     : quote
   const rawPrefix = text[start - 1]
-  const isRaw =
-    (rawPrefix === 'r' || rawPrefix === 'R') &&
-    (start < 2 || !/\w/u.test(text[start - 2]))
+  const isRaw = hasRawPrefix(rawPrefix, start, text)
   let index = start + delimiter.length
 
   while (index < text.length) {
@@ -288,17 +320,30 @@ function findDartStringEnd(text: string, start: number): number | null {
       index += 2
       continue
     }
+
     if (text.startsWith(delimiter, index)) {
       return index + delimiter.length
     }
-    if (
-      delimiter.length === 1 &&
-      (text[index] === '\n' || text[index] === '\r')
-    ) {
+
+    if (invalidLineBreak(delimiter, text, index)) {
       return index
     }
+
     index++
   }
 
   return text.length
+}
+
+function invalidLineBreak(delimiter: string, text: string, index: number) {
+  return (
+    delimiter.length === 1 && (text[index] === '\n' || text[index] === '\r')
+  )
+}
+
+function hasRawPrefix(rawPrefix: string, start: number, text: string) {
+  return (
+    (rawPrefix === 'r' || rawPrefix === 'R') &&
+    (start < 2 || !/\w/u.test(text[start - 2]))
+  )
 }

@@ -1,5 +1,6 @@
 import { rgbString } from '../../shared/color'
 import type { RgbaColor } from '../../shared/color/presentation'
+import { isNonEmptyString } from '../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../detection'
 import {
   formatNativeNumber,
@@ -52,6 +53,7 @@ export function findUnityColors(
   if (context && context.languageId !== 'csharp') {
     return []
   }
+
   return scanStaticCalls(text, UNITY_CALL, { allowNesting: false }).flatMap(
     candidate => {
       // C# identifiers include Unicode characters and the @ escape prefix.
@@ -59,16 +61,21 @@ export function findUnityColors(
         Math.max(0, candidate.start - 2),
         candidate.start,
       )
-      const precedingCharacter = [...precedingText].at(-1) ?? ''
+      const precedingCharacter = Array.from(precedingText).at(-1) ?? ''
+
       // A full code-point match avoids Node 26's astral suffix matching regression.
       if (/^[\p{L}\p{N}\p{Pc}\p{M}\p{Cf}@]$/u.test(precedingCharacter)) {
         return []
       }
+
       const parsed = parseUnityColor(candidate.source)
+
       if (!parsed) {
         return []
       }
+
       const { r, g, b, a } = parsed.color
+
       return [
         {
           start: candidate.start,
@@ -91,60 +98,49 @@ export function findUnityColors(
  */
 export function parseUnityColor(source: string): NativeColor | null {
   const prefix = source.match(/^new\s+(?:global::)?/u)?.[0]
-  if (!prefix || source.length > MAX_UNITY_CALL_LENGTH) {
+
+  if (!isNonEmptyString(prefix) || source.length > MAX_UNITY_CALL_LENGTH) {
     return null
   }
-  const call = parseStaticCall(source.slice(prefix.length))
-  const masked = source.replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, '')
-  if (
-    !call ||
-    !/^UnityEngine\.Color(?:32)?$/u.test(call.name) ||
-    call.args.some(arg => arg.separator === '=') ||
-    /,\s*\)$/u.test(masked) ||
-    !masked.endsWith(')')
-  ) {
+
+  const call = unityCall(source, prefix)
+
+  if (!call) {
     return null
   }
+
   const isByte = call.name === 'UnityEngine.Color32'
   const args = bindUnityArguments(call)
   const required = isByte ? UNITY_CHANNELS : UNITY_CHANNELS.slice(0, 3)
+
   if (!args || required.some(name => !args.has(name))) {
     return null
   }
-  const values = new Map<keyof RgbaColor, number>()
-  for (const [name, arg] of args) {
-    if (
-      !UNITY_INTEGER.test(arg.value) &&
-      (isByte || !UNITY_FLOAT.test(arg.value))
-    ) {
-      return null
-    }
-    const value = Number(arg.value.replaceAll('_', '').replace(/[fF]$/u, ''))
-    if (!Number.isFinite(value) || value < 0 || value > (isByte ? 255 : 1)) {
-      return null
-    }
-    values.set(name, value)
+
+  const values = unityNumbers(args, isByte)
+
+  if (!values) {
+    return null
   }
-  const scale = isByte ? 255 : 1
-  const color: RgbaColor = {
-    r: ((values.get('r') ?? 0) / scale) * 255,
-    g: ((values.get('g') ?? 0) / scale) * 255,
-    b: ((values.get('b') ?? 0) / scale) * 255,
-    a: (values.get('a') ?? scale) / scale,
-  }
+
+  const color = unityComponents(values, isByte)
+
   return {
     color,
-    format: next => {
+    format(next) {
       const replacements = new Map<StaticArgument, string>()
+
       for (const [name, arg] of args) {
         // Alpha-only edits must retain every original RGB digit and suffix.
         if (next[name] === color[name]) {
           continue
         }
+
         const value = Math.min(
           1,
           Math.max(0, next[name] / (name === 'a' ? 1 : 255)),
         )
+
         replacements.set(
           arg,
           isByte
@@ -152,10 +148,12 @@ export function parseUnityColor(source: string): NativeColor | null {
             : formatUnityFloat(value, arg.value),
         )
       }
+
       const append =
         !args.has('a') && next.a < 1
-          ? `${call.args.some(arg => arg.name) ? 'a: ' : ''}${formatUnityFloat(Math.max(0, next.a), call.args.find(arg => /[fF]$/u.test(arg.value))?.value ?? 'f')}`
+          ? `${call.args.some(arg => isNonEmptyString(arg.name)) ? 'a: ' : ''}${formatUnityFloat(Math.max(0, next.a), call.args.find(arg => /[fF]$/u.test(arg.value))?.value ?? 'f')}`
           : undefined
+
       return prefix + rewriteStaticArguments(call, replacements, append)
     },
   }
@@ -169,19 +167,24 @@ function bindUnityArguments(
 ): Map<keyof RgbaColor, StaticArgument> | null {
   const args = new Map<keyof RgbaColor, StaticArgument>()
   let hasReorderedName = false
+
   for (const [index, arg] of call.args.entries()) {
-    if (!arg.name && hasReorderedName) {
+    if (!isNonEmptyString(arg.name) && hasReorderedName) {
       return null
     }
-    const name = arg.name
+
+    const name = isNonEmptyString(arg.name)
       ? UNITY_CHANNELS.find(channel => channel === arg.name)
       : UNITY_CHANNELS[index]
+
     if (!name || args.has(name)) {
       return null
     }
+
     hasReorderedName ||= name !== UNITY_CHANNELS[index]
     args.set(name, arg)
   }
+
   return args
 }
 
@@ -190,7 +193,66 @@ function bindUnityArguments(
  */
 function formatUnityFloat(value: number, original: string): string {
   const formatted = formatNativeNumber(value, original)
+
   return /[fF]$/u.test(formatted) || UNITY_INTEGER.test(formatted)
     ? formatted
     : `${formatted}f`
+}
+
+function unityCall(source: string, prefix: string) {
+  const call = parseStaticCall(source.slice(prefix.length))
+  const masked = source.replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, '')
+
+  if (
+    !call ||
+    !/^UnityEngine\.Color(?:32)?$/u.test(call.name) ||
+    call.args.some(arg => arg.separator === '=') ||
+    /,\s*\)$/u.test(masked) ||
+    !masked.endsWith(')')
+  ) {
+    return null
+  }
+
+  return call
+}
+
+function unityNumbers(
+  args: ReadonlyMap<keyof RgbaColor, StaticArgument>,
+  isByte: boolean,
+) {
+  const values = new Map<keyof RgbaColor, number>()
+
+  for (const [name, arg] of args) {
+    if (
+      !UNITY_INTEGER.test(arg.value) &&
+      (isByte || !UNITY_FLOAT.test(arg.value))
+    ) {
+      return null
+    }
+
+    const value = Number(arg.value.replaceAll('_', '').replace(/[fF]$/u, ''))
+
+    if (!Number.isFinite(value) || value < 0 || value > (isByte ? 255 : 1)) {
+      return null
+    }
+
+    values.set(name, value)
+  }
+
+  return values
+}
+
+function unityComponents(
+  values: Map<keyof RgbaColor, number>,
+  isByte: boolean,
+) {
+  const scale = isByte ? 255 : 1
+  const color: RgbaColor = {
+    r: ((values.get('r') ?? 0) / scale) * 255,
+    g: ((values.get('g') ?? 0) / scale) * 255,
+    b: ((values.get('b') ?? 0) / scale) * 255,
+    a: (values.get('a') ?? scale) / scale,
+  }
+
+  return color
 }

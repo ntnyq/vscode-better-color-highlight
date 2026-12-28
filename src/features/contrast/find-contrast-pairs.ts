@@ -1,4 +1,5 @@
 import type { StrategyContext } from '../../engine/detection'
+import { isCancelled } from '../../shared/guards'
 import { findCssContrastPairs } from './css-pairs'
 import { findTailwindContrastPairs } from './tailwind-pairs'
 import type { ResolvedContrastPair } from './types'
@@ -25,23 +26,28 @@ export async function findContrastPairs(
     return []
   }
 
-  if (context.signal?.isCancellationRequested) {
+  if (isCancelled(context.signal)) {
     return []
   }
 
   const cssPairs = await findCssContrastPairs(text, context)
-  if (context.signal?.isCancellationRequested) {
+
+  if (isCancelled(context.signal)) {
     return []
   }
+
   const tailwindPairs = await findTailwindContrastPairs(text, context)
-  if (context.signal?.isCancellationRequested) {
+
+  if (isCancelled(context.signal)) {
     return []
   }
+
   const results = [cssPairs, tailwindPairs]
   const seen = new Set<string>()
+
   return results
     .flat()
-    .sort((left, right) => pairStart(left) - pairStart(right))
+    .toSorted((left, right) => pairStart(left) - pairStart(right))
     .filter(pair => {
       const key = [
         pair.contextKey,
@@ -50,10 +56,13 @@ export async function findContrastPairs(
         pair.background.range.start,
         pair.background.range.end,
       ].join(':')
+
       if (seen.has(key)) {
         return false
       }
+
       seen.add(key)
+
       return true
     })
 }

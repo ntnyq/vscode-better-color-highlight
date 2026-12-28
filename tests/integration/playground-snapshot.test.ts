@@ -13,38 +13,38 @@ import { arbitrateColorMatches } from '../../src/engine/detection/color-match'
 import { getStrategies } from '../../src/engine/detection/registry'
 import { buildDecorationOptions } from '../../src/features/highlight/decorations/marker-types'
 import type { NestedScopedConfigs } from '../../src/meta'
-import type * as WorkspaceFileSystem from '../../src/shared/workspace/file-system'
 
 vi.mock(
   import('../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      basenameWorkspacePath: basename,
-      dirnameWorkspacePath: dirname,
-      extnameWorkspacePath: extname,
-      isAbsoluteWorkspacePath: isAbsolute,
-      joinWorkspacePath: join,
-      readWorkspaceFile: (filePath: string) => readFile(filePath, 'utf8'),
-      resolveWorkspacePath: (baseFilePath: string, value: string) =>
-        isAbsolute(value) ? value : resolve(dirname(baseFilePath), value),
-      statWorkspaceFile: async (filePath: string) => {
-        const fileStat = await stat(filePath)
+  async importActual => ({
+    ...(await importActual()),
+    basenameWorkspacePath: basename,
+    dirnameWorkspacePath: dirname,
+    extnameWorkspacePath: extname,
+    isAbsoluteWorkspacePath: isAbsolute,
+    joinWorkspacePath: join,
+    readWorkspaceFile: (filePath: string) => readFile(filePath, 'utf8'),
+    resolveWorkspacePath(baseFilePath: string, value: string) {
+      return isAbsolute(value) ? value : resolve(dirname(baseFilePath), value)
+    },
+    async statWorkspaceFile(filePath: string) {
+      const fileStat = await stat(filePath)
 
-        return {
-          mtimeMs: fileStat.mtimeMs,
-          size: fileStat.size,
-        }
-      },
-      workspacePathExists: async (filePath: string) => {
-        try {
-          await access(filePath)
-          return true
-        } catch {
-          return false
-        }
-      },
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+      return {
+        mtimeMs: fileStat.mtimeMs,
+        size: fileStat.size,
+      }
+    },
+    async workspacePathExists(filePath: string) {
+      try {
+        await access(filePath)
+
+        return true
+      } catch {
+        return false
+      }
+    },
+  }),
 )
 
 const PLAYGROUND_DIR = join(process.cwd(), 'playground')
@@ -122,6 +122,7 @@ function getSnapshotPath(fileName: string): string {
 function getLineColumn(text: string, offset: number) {
   const before = text.slice(0, offset)
   const lines = before.split('\n')
+
   return {
     line: lines.length,
     column: (lines.at(-1)?.length ?? 0) + 1,
@@ -146,7 +147,7 @@ async function collectFileSnapshot(fileName: string) {
   const strategies = getStrategies(languageId, snapshotConfig)
 
   const results = await Promise.all(
-    strategies.map(strategy =>
+    strategies.map(async strategy =>
       strategy(text, {
         languageId,
         filePath,
@@ -202,10 +203,11 @@ describe('playground color snapshots', () => {
       .filter(entry => entry.isFile())
       .map(entry => entry.name)
       .filter(name => name !== 'package.json')
-      .sort((a, b) => a.localeCompare(b))
+      .toSorted((a, b) => a.localeCompare(b))
 
     for (const fileName of files) {
       const snapshot = await collectFileSnapshot(fileName)
+
       await expect(JSON.stringify(snapshot, null, 2)).toMatchFileSnapshot(
         getSnapshotPath(fileName),
       )
@@ -213,6 +215,6 @@ describe('playground color snapshots', () => {
   })
 })
 
-vi.mock(import('vscode'), () => ({
-  OverviewRulerLane: { Left: 1, Center: 2, Right: 4, Full: 7 },
+vi.mock('vscode', () => ({
+  OverviewRulerLane: { Center: 2 },
 }))

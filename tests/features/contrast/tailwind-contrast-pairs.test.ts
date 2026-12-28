@@ -6,7 +6,9 @@ import { findContrastPairs } from '../../../src/features/contrast/find-contrast-
  * Create a minimal detector context for the requested language.
  */
 function context(languageId: string): StrategyContext {
-  return { languageId }
+  return {
+    languageId,
+  }
 }
 
 describe('tailwind contrast pairs', () => {
@@ -348,9 +350,7 @@ describe('tailwind contrast pairs', () => {
   ])(
     'keeps unresolved arbitrary color candidate %s conservative',
     async utility => {
-      const classes = utility.startsWith('text-')
-        ? `bg-black text-white ${utility}`
-        : `bg-black ${utility} text-white`
+      const classes = contrastClasses(utility)
 
       await expect(
         findContrastPairs(`<div class="${classes}">`, context('html')),
@@ -430,3 +430,9 @@ describe('tailwind contrast pairs', () => {
     ).resolves.toHaveLength(2000)
   }, 1000)
 })
+
+function contrastClasses(utility: string) {
+  return utility.startsWith('text-')
+    ? `bg-black text-white ${utility}`
+    : `bg-black ${utility} text-white`
+}

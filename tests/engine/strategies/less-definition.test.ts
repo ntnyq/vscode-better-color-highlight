@@ -4,19 +4,22 @@ import {
   resolveLessVarDefinition,
 } from '../../../src/engine/strategies/less-vars'
 
-describe(resolveLessVarDefinition, () => {
+describe('resolveLessVarDefinition', () => {
   it('resolves nested, sibling, and outer usages in their own scopes', async () => {
     const text =
       '@brand: red; .inner { @brand: blue; color: @brand; .child { color: @brand; } } .outer { color: @brand; }'
     const matches = await findLessVars(text)
+
     expect(matches.map(match => match.color)).toStrictEqual([
       'rgb(0, 0, 255)',
       'rgb(0, 0, 255)',
       'rgb(255, 0, 0)',
     ])
+
     for (const [index, match] of matches.entries()) {
       const target = await resolveLessVarDefinition(text, match.start)
-      const start = index < 2 ? text.indexOf('@brand: blue') : 0
+      const start = expectedOffset(index, text)
+
       expect(target?.targetSelectionRange).toStrictEqual({
         start,
         end: start + 6,
@@ -28,6 +31,7 @@ describe(resolveLessVarDefinition, () => {
     const text =
       '@alias: @brand; @brand: red; .inner { color: @alias; @brand: green; @brand: blue; } .outer { color: @alias; }'
     const matches = await findLessVars(text)
+
     expect(matches.map(match => match.color)).toStrictEqual([
       'rgb(255, 0, 0)',
       'rgb(0, 0, 255)',
@@ -37,6 +41,7 @@ describe(resolveLessVarDefinition, () => {
       text,
       text.indexOf('color: @alias') + 7,
     )
+
     expect(target?.targetSelectionRange.start).toBe(
       text.indexOf('@brand: blue'),
     )
@@ -45,6 +50,7 @@ describe(resolveLessVarDefinition, () => {
   it('keeps child-only variables private and skips comments and strings', async () => {
     const text =
       '.inner { @brand: red; } /* @brand: blue; */ // @brand: blue;\n.a { content: "@brand: blue;"; color: @brand; }'
+
     await expect(findLessVars(text)).resolves.toStrictEqual([])
     await expect(
       resolveLessVarDefinition(text, text.lastIndexOf('@brand')),
@@ -109,6 +115,7 @@ describe(resolveLessVarDefinition, () => {
       text,
       text.lastIndexOf('@brand') + 2,
     )
+
     expect(target?.targetSelectionRange).toStrictEqual({
       start: text.indexOf('@brand', 1),
       end: text.indexOf('@brand', 1) + 6,
@@ -125,3 +132,7 @@ describe(resolveLessVarDefinition, () => {
     ).resolves.toBeNull()
   })
 })
+
+function expectedOffset(index: number, text: string) {
+  return index < 2 ? text.indexOf('@brand: blue') : 0
+}

@@ -1,11 +1,12 @@
+import { fromPartial } from '@total-typescript/shoehorn'
 import type * as ReactiveVscode from 'reactive-vscode'
 import { describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 import type * as HoverModule from '../../../src/features/hover/color-hover'
 import type { NestedScopedConfigs } from '../../../src/meta'
-import type * as LoggerModule from '../../../src/shared/logger'
+import { isNonEmptyString } from '../../../src/shared/guards'
 
-const configSnapshot = {
+const configSnapshot = fromPartial<NestedScopedConfigs>({
   enable: true,
   enableHover: true,
   languages: ['*'],
@@ -28,71 +29,78 @@ const configSnapshot = {
   rgbWithNoFunctionLanguages: ['*'],
   matchHslWithNoFunction: false,
   hslWithNoFunctionLanguages: ['*'],
-} as unknown as NestedScopedConfigs
+})
 
 const disposeProvider = vi.fn<() => void>()
 const disposeCloseListener = vi.fn<() => void>()
 const registerHoverProvider = vi.fn<
   (selector: string, provider: Vscode.HoverProvider) => Vscode.Disposable
->(() => ({ dispose: disposeProvider }))
+>(() =>
+  fromPartial({
+    dispose: disposeProvider,
+  }),
+)
 const onDidCloseTextDocument = vi.fn<
   (listener: (document: Vscode.TextDocument) => void) => Vscode.Disposable
->(() => ({ dispose: disposeCloseListener }))
+>(() =>
+  fromPartial({
+    dispose: disposeCloseListener,
+  }),
+)
 const onDeactivate = vi.fn<(handler: () => void) => void>()
 const getColorHover = vi
   .fn<typeof HoverModule.getColorHover>()
   .mockResolvedValue(null)
-const createRef = <T>(value: T) => ({ value }) as ReactiveVscode.Ref<T>
+const createRef = <T>(value: T) => ({
+  value,
+})
 
-vi.mock(
-  import('reactive-vscode'),
-  () =>
-    ({
-      defineConfig: () => configSnapshot,
-      onDeactivate,
-      ref: createRef,
-    }) as unknown as Partial<typeof ReactiveVscode>,
-)
+vi.mock('reactive-vscode', () => ({
+  defineConfig: () => configSnapshot,
+  onDeactivate,
+  ref: createRef,
+}))
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      languages: { registerHoverProvider },
-      workspace: { isTrusted: true, onDidCloseTextDocument },
-    }) as unknown as Partial<typeof Vscode>,
-)
+vi.mock('vscode', () => ({
+  languages: { registerHoverProvider },
+  workspace: { isTrusted: true, onDidCloseTextDocument },
+}))
 
 vi.mock(import('../../../src/features/hover/color-hover'), () => ({
   getColorHover,
   buildColorHoverMarkdown: vi.fn<typeof HoverModule.buildColorHoverMarkdown>(),
 }))
 
-vi.mock(
-  import('../../../src/shared/logger'),
-  () =>
-    ({
-      logger: {
-        error: vi.fn<(message?: unknown) => void>(),
-        info: vi.fn<(message?: unknown) => void>(),
-      },
-    }) as unknown as Partial<typeof LoggerModule>,
-)
+vi.mock('../../../src/shared/logger', () => ({
+  logger: {
+    error: vi.fn<(message?: unknown) => void>(),
+    info: vi.fn<(message?: unknown) => void>(),
+  },
+}))
 
 describe('hover match cache signature', () => {
   it('changes with detector configuration', async () => {
     const { createHoverMatchCacheKey } =
       await import('../../../src/features/hover/use-color-hover')
     const createKey = () =>
-      createHoverMatchCacheKey('file:///example.html', 1, 'html', 0, true)
+      createHoverMatchCacheKey({
+        uri: 'file:///example.html',
+        documentVersion: 1,
+        languageId: 'html',
+        dependencyRevision: 0,
+        workspaceIsTrusted: true,
+      })
     const initial = createKey()
 
     configSnapshot.tailwindColorMode = 'v4'
     const modeChanged = createKey()
+
     configSnapshot.tailwindStylesheetPaths = ['theme.css']
     const pathsChanged = createKey()
+
     configSnapshot.matchAnsiEscapeCodes = true
     const ansiEnabled = createKey()
+
     configSnapshot.ansiPalette = { red: '#ff0000' }
     const ansiPaletteChanged = createKey()
 
@@ -107,7 +115,8 @@ describe('hover document lifetime', () => {
   it('discards hover results after edits or dependency revisions', async () => {
     const { useColorHover } =
       await import('../../../src/features/hover/use-color-hover')
-    const revision = createRef(0)
+    const revision = fromPartial<ReactiveVscode.Ref<number>>({ value: 0 })
+
     useColorHover(revision)
     const provider = registerHoverProvider.mock.calls[0][1]
     const document = {
@@ -117,8 +126,10 @@ describe('hover document lifetime', () => {
       uri: { scheme: 'file', toString: () => 'file:///tmp/colors.txt' },
       version: 1,
     }
-    const position = { line: 0, character: 0 } as Vscode.Position
-    const token = { isCancellationRequested: false } as Vscode.CancellationToken
+    const position = fromPartial<Vscode.Position>({ line: 0, character: 0 })
+    const token = fromPartial<Vscode.CancellationToken>({
+      isCancellationRequested: false,
+    })
     const color = {
       originalColor: 'rgb(255, 0, 0)',
       originalText: '#ff0000',
@@ -132,6 +143,7 @@ describe('hover document lifetime', () => {
       range: { start: 0, end: 7 },
       uri: document.uri.toString(),
     }
+
     for (const invalidate of [
       () => {
         document.version++
@@ -142,13 +154,15 @@ describe('hover document lifetime', () => {
     ]) {
       getColorHover.mockResolvedValueOnce(color)
       const pending = provider.provideHover(
-        document as unknown as Vscode.TextDocument,
+        fromPartial<Vscode.TextDocument>(document),
         position,
         token,
       )
+
       invalidate()
       await expect(pending).resolves.toBeUndefined()
     }
+
     onDeactivate.mock.lastCall?.[0]()
     vi.clearAllMocks()
   })
@@ -156,36 +170,44 @@ describe('hover document lifetime', () => {
   it('invalidates reused URI/version entries and isolates late results after close', async () => {
     const { useColorHover } =
       await import('../../../src/features/hover/use-color-hover')
+
     useColorHover()
     const provider = registerHoverProvider.mock.calls[0][1]
     const closeDocument = onDidCloseTextDocument.mock.calls[0][0]
     const deactivate = onDeactivate.mock.calls[0][0]
-    const document = {
+    const document = fromPartial<Vscode.TextDocument>({
       getText: () => '#ff0000',
       languageId: 'plaintext',
       offsetAt: () => 0,
       uri: { scheme: 'untitled', toString: () => 'untitled:Untitled-1' },
       version: 2,
-    } as unknown as Vscode.TextDocument
-    const position = { line: 0, character: 0 } as Vscode.Position
-    const token = { isCancellationRequested: false } as Vscode.CancellationToken
+    })
+    const position = fromPartial<Vscode.Position>({ line: 0, character: 0 })
+    const token = fromPartial<Vscode.CancellationToken>({
+      isCancellationRequested: false,
+    })
 
     await provider.provideHover(document, position, token)
     const first = getColorHover.mock.calls[0][0]
+
     expect(first.matchCache).toBeDefined()
     expect(first.matchCacheKey).toBeDefined()
-    if (!first.matchCache || !first.matchCacheKey) {
-      throw new Error('Expected a document hover cache')
-    }
+
+    expect.assert(first.matchCache)
+    expect.assert(isNonEmptyString(first.matchCacheKey))
+
     const oldMatches = [{ start: 0, end: 7, color: 'rgb(255, 0, 0)' }]
+
     first.matchCache.set(first.matchCacheKey, oldMatches)
 
     // Closing and reopening an untitled document can reproduce both the URI
     // and version while its text is completely different.
     closeDocument(document)
     const reopened = { ...document, getText: () => 'rgb(0, 255, 0)' }
+
     await provider.provideHover(reopened, position, token)
     const next = getColorHover.mock.calls[1][0]
+
     expect(next.matchCacheKey).toBe(first.matchCacheKey)
     expect(next.matchCache?.get(first.matchCacheKey)).toBeUndefined()
 
@@ -193,6 +215,7 @@ describe('hover document lifetime', () => {
     first.matchCache.set(first.matchCacheKey, oldMatches)
     await provider.provideHover(reopened, position, token)
     const afterLateResult = getColorHover.mock.calls[2][0]
+
     expect(afterLateResult.matchCache?.get(first.matchCacheKey)).toBeUndefined()
 
     deactivate()

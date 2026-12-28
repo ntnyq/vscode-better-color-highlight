@@ -25,49 +25,86 @@ export function createCssMathContextChecker(
   return offset => {
     while (cursor < offset) {
       const char = text[cursor]
-      if (mathDepth && char === '/' && text[cursor + 1] === '*') {
+
+      if (startsComment(mathDepth, char, text, cursor)) {
         const end = text.indexOf('*/', cursor + 2)
+
         cursor = end === -1 ? text.length : end + 2
         continue
       }
-      if (mathDepth && (char === '"' || char === "'")) {
+
+      if (startsQuote(mathDepth, char)) {
         const quote = char
+
         cursor++
-        while (
-          cursor < text.length &&
-          text[cursor] !== quote &&
-          !/[;{}]/u.test(text[cursor])
-        ) {
-          cursor += text[cursor] === '\\' ? 2 : 1
-        }
-        if (text[cursor] === quote) {
-          cursor++
-        }
+
+        cursor = skipQuotedText(cursor, text, quote)
+
+        cursor += Number(text[cursor] === quote)
+
         continue
       }
+
       if (char === '(') {
         depth++
+
         // The longest supported name is five characters. Include one
         // boundary character so suffixes of long identifiers cannot match.
-        if (
-          !mathDepth &&
-          MATH_FUNCTION_HEAD_REGEX.test(
-            text.slice(Math.max(0, cursor - 6), cursor),
-          )
-        ) {
+        if (startsMathFunction(mathDepth, text, cursor)) {
           mathDepth = depth
         }
       } else if (char === ')') {
         if (depth === mathDepth) {
           mathDepth = 0
         }
+
         depth = Math.max(0, depth - 1)
-      } else if (char === ';' || char === '{' || char === '}') {
+      } else if (isBoundary(char)) {
         depth = 0
         mathDepth = 0
       }
+
       cursor++
     }
+
     return mathDepth > 0
   }
+}
+
+function startsMathFunction(mathDepth: number, text: string, cursor: number) {
+  return (
+    !mathDepth &&
+    MATH_FUNCTION_HEAD_REGEX.test(text.slice(Math.max(0, cursor - 6), cursor))
+  )
+}
+
+function startsQuote(mathDepth: number, char: string) {
+  return mathDepth > 0 && (char === '"' || char === "'")
+}
+
+function isBoundary(char: string) {
+  return char === ';' || char === '{' || char === '}'
+}
+
+function startsComment(
+  mathDepth: number,
+  char: string,
+  text: string,
+  cursor: number,
+) {
+  return mathDepth > 0 && char === '/' && text[cursor + 1] === '*'
+}
+
+function skipQuotedText(initialCursor: number, text: string, quote: string) {
+  let cursor = initialCursor
+
+  while (
+    cursor < text.length &&
+    text[cursor] !== quote &&
+    !/[;{}]/u.test(text[cursor])
+  ) {
+    cursor += text[cursor] === '\\' ? 2 : 1
+  }
+
+  return cursor
 }

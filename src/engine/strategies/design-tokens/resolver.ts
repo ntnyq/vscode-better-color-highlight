@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type {
   ColorMatch,
   ColorReference,
@@ -77,8 +78,10 @@ export function createDesignTokenSource(
   filePath = '',
 ): DesignTokenSource {
   const tokenIndex = new Map<string, DesignTokenEntry | null>()
+
   for (const token of document.tokens) {
     const key = createPathKey(token.path)
+
     tokenIndex.set(key, tokenIndex.has(key) ? null : token)
   }
 
@@ -105,14 +108,13 @@ export function resolveLocalDesignTokenColors(
   const matches: ColorMatch[] = []
 
   for (const token of document.tokens) {
-    const resolved = resolveLocalDesignToken(
-      token,
-      source,
-      new Set(),
-      0,
+    const resolved = resolveLocalDesignToken(token, source, {
+      resolving: new Set(),
+      depth: 0,
       locateReference,
-    )
+    })
     const match = toDesignTokenMatch(token, resolved)
+
     if (match) {
       matches.push(match)
     }
@@ -136,8 +138,10 @@ export function toDesignTokenMatch(
   if (resolved?.type !== 'color') {
     return null
   }
+
   const color = resolveDtcgColor(resolved.value)
-  return color
+
+  return isNonEmptyString(color)
     ? {
         ...token.range,
         color,
@@ -161,51 +165,59 @@ export function toDesignTokenMatch(
 export function resolveLocalDesignToken(
   token: DesignTokenEntry,
   source: DesignTokenSource,
-  resolving: ReadonlySet<string>,
-  depth: number,
-  locateReference?: ReferenceLocator,
+  {
+    resolving,
+    depth,
+    locateReference,
+  }: {
+    resolving: ReadonlySet<string>
+    depth: number
+    locateReference?: ReferenceLocator
+  },
 ): ResolvedDesignToken | null {
   const tokenKey = createDesignTokenCycleKey(source.filePath, token.path)
+
   if (depth > MAX_DESIGN_TOKEN_REFERENCE_DEPTH || resolving.has(tokenKey)) {
     return null
   }
 
   const nextResolving = new Set(resolving)
+
   nextResolving.add(tokenKey)
 
-  if (token.reference) {
+  if (isNonEmptyString(token.reference)) {
     const pointer = parseDesignTokenPointer(token.reference)
+
     if (!pointer) {
       return null
     }
+
     return resolveDesignTokenAlias(
       token,
       source,
-      resolveLocalDesignTokenPointer(
-        source,
-        pointer,
-        nextResolving,
-        depth + 1,
+      resolveLocalDesignTokenPointer(source, pointer, {
+        resolving: nextResolving,
+        depth: depth + 1,
         locateReference,
-      ),
+      }),
       locateReference,
     )
   }
 
   const curlyPath = getDesignTokenCurlyReferencePath(token.value)
+
   if (curlyPath) {
     const target = findDesignToken(source, curlyPath)
+
     return target.status === 'found'
       ? resolveDesignTokenAlias(
           token,
           source,
-          resolveLocalDesignToken(
-            target.token,
-            source,
-            nextResolving,
-            depth + 1,
+          resolveLocalDesignToken(target.token, source, {
+            resolving: nextResolving,
+            depth: depth + 1,
             locateReference,
-          ),
+          }),
           locateReference,
         )
       : null
@@ -233,28 +245,36 @@ export function resolveLocalDesignToken(
 export function resolveLocalDesignTokenPointer(
   source: DesignTokenSource,
   pointer: readonly string[],
-  resolving: ReadonlySet<string>,
-  depth: number,
-  locateReference?: ReferenceLocator,
+  {
+    resolving,
+    depth,
+    locateReference,
+  }: {
+    resolving: ReadonlySet<string>
+    depth: number
+    locateReference?: ReferenceLocator
+  },
 ): ResolvedDesignToken | null {
   const tokenPath = getDesignTokenPointerPath(pointer)
+
   if (tokenPath) {
     const target = findDesignToken(source, tokenPath)
+
     if (target.status === 'ambiguous') {
       return null
     }
+
     if (target.status === 'found') {
-      return resolveLocalDesignToken(
-        target.token,
-        source,
+      return resolveLocalDesignToken(target.token, source, {
         resolving,
         depth,
         locateReference,
-      )
+      })
     }
   }
 
   const value = resolveDesignTokenPointerValue(source.document.root, pointer)
+
   return value.found ? { kind: 'value', value: value.value } : null
 }
 
@@ -271,11 +291,15 @@ export function findDesignToken(
   path: readonly string[],
 ): DesignTokenLookup {
   const key = createPathKey(path)
+
   if (!source.tokenIndex.has(key)) {
-    return { status: 'missing' }
+    return {
+      status: 'missing',
+    }
   }
 
   const token = source.tokenIndex.get(key)
+
   return token ? { status: 'found', token } : { status: 'ambiguous' }
 }
 
@@ -292,8 +316,10 @@ export function getDesignTokenCurlyReferencePath(
   if (typeof value !== 'string') {
     return null
   }
+
   const path = value.match(CURLY_REFERENCE_REGEX)?.groups?.path
-  return path ? path.split('.') : null
+
+  return isNonEmptyString(path) ? path.split('.') : null
 }
 
 /**
@@ -310,12 +336,15 @@ export function parseDesignTokenPointer(reference: string): string[] | null {
 
   try {
     const pointer = decodeURIComponent(reference.slice(1))
+
     if (!pointer) {
       return []
     }
+
     if (!pointer.startsWith('/') || /~(?![01])/u.test(pointer)) {
       return null
     }
+
     return pointer
       .slice(1)
       .split('/')
@@ -338,7 +367,9 @@ export function getDesignTokenPointerPath(
   if (pointer.at(-1) !== '$value' && pointer.at(-1) !== '$ref') {
     return null
   }
+
   const path = pointer.slice(0, -1)
+
   return path.at(-1) === '$root' ? path.slice(0, -1) : path
 }
 
@@ -355,23 +386,35 @@ export function resolveDesignTokenPointerValue(
   segments: readonly string[],
 ): { readonly found: boolean; readonly value?: unknown } {
   let current = root
+
   for (const segment of segments) {
     if (Array.isArray(current)) {
       if (
         !/^(?:0|[1-9]\d*)$/u.test(segment) ||
         Number(segment) >= current.length
       ) {
-        return { found: false }
+        return {
+          found: false,
+        }
       }
+
       current = current[Number(segment)]
       continue
     }
+
     if (!isRecord(current) || !Object.hasOwn(current, segment)) {
-      return { found: false }
+      return {
+        found: false,
+      }
     }
+
     current = current[segment]
   }
-  return { found: true, value: current }
+
+  return {
+    found: true,
+    value: current,
+  }
 }
 
 /**
@@ -392,26 +435,41 @@ export function resolveDesignTokenAlias(
   resolved: ResolvedDesignToken | null,
   locate?: ReferenceLocator,
 ): ResolvedDesignToken | null {
-  if (
-    !resolved ||
-    (token.type && resolved.type && token.type !== resolved.type)
-  ) {
+  if (!resolved || isIncompatibleAlias(resolved, token)) {
     return null
   }
+
   const type = token.type ?? resolved.type
-  if (!locate || (type && type !== 'color')) {
-    return { ...resolved, type }
+
+  if (!locate || (isNonEmptyString(type) && type !== 'color')) {
+    return {
+      ...resolved,
+      type,
+    }
   }
+
   const children = resolved.references ?? [
     resolved.kind === 'token'
       ? createTokenReference(resolved.token, resolved.source, locate)
       : { name: token.reference ?? '#' },
   ]
+
   return {
     ...resolved,
     type,
     references: [{ ...createTokenReference(token, source, locate), children }],
   }
+}
+
+function isIncompatibleAlias(
+  resolved: ResolvedDesignToken,
+  token: DesignTokenEntry,
+) {
+  return (
+    isNonEmptyString(token.type) &&
+    isNonEmptyString(resolved.type) &&
+    token.type !== resolved.type
+  )
 }
 
 /**

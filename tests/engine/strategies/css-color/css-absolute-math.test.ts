@@ -8,6 +8,7 @@ import {
   convertCssColor,
   createCssColor,
 } from '../../../../src/engine/strategies/css-color/space'
+import { requireValue } from '../../../require-value'
 
 describe('static absolute CSS color calculations', () => {
   it.each([
@@ -88,8 +89,9 @@ describe('static absolute CSS color calculations', () => {
     'xyz-d65',
   ])('retains calculated out-of-gamut channels in color(%s)', space => {
     const source = `color(${space} calc(50% / 2) min(-.5, 0) max(120%, 100%) / clamp(0, .5, 1))`
+
     expect(parseCssColorExpression(source)).toStrictEqual({
-      space: space === 'xyz' ? 'xyz-d65' : space,
+      space: expectedSpace(space),
       channels: [0.25, -0.5, 1.2],
       alpha: 0.5,
       missing: [false, false, false, false],
@@ -133,7 +135,8 @@ describe('static absolute CSS color calculations', () => {
     'keeps nested separators inside each component of %s',
     (source, expected) => {
       const parsed = parseCssColorExpression(source)
-      expect(parsed && formatCssColor(parsed)).toBe(expected)
+
+      expect(formatCssColor(requireValue(parsed))).toBe(expected)
       expect(findColorFunctions(source)).toStrictEqual([
         { start: 0, end: source.length, color: expected },
       ])
@@ -247,14 +250,17 @@ describe('static absolute CSS color calculations', () => {
         `hsla(calc(120), calc(${saturation}%), calc(${lightness}%))`,
       ]) {
         const parsed = parseCssColorExpression(source)
+
         expect(parsed).not.toBeNull()
-        if (!parsed) {
-          continue
-        }
+
+        expect.assert(parsed)
+
         const converted = convertCssColor(parsed, 'srgb')
+
         for (const [index, channel] of channels.entries()) {
           expect(converted.channels[index]).toBeCloseTo(channel, 12)
         }
+
         expect(formatCssColor(parsed)).toBe(color)
       }
     },
@@ -269,8 +275,9 @@ describe('static absolute CSS color calculations', () => {
     const mixed = parseCssColorExpression(
       'color-mix(in srgb, hsl(120 calc(200%) calc(25%)), white)',
     )
+
     expect(mixed?.channels).toStrictEqual([0.375, 0.875, 0.375])
-    expect(mixed && formatCssColor(mixed)).toBe('rgb(96, 223, 96)')
+    expect(formatCssColor(requireValue(mixed))).toBe('rgb(96, 223, 96)')
   })
 
   it.each([
@@ -289,7 +296,8 @@ describe('static absolute CSS color calculations', () => {
         `hwb(max(0, 0) min(${white}, ${white}) max(${black}, ${black}))`,
       ]) {
         const parsed = parseCssColorExpression(source)
-        expect(parsed && formatCssColor(parsed)).toBe(expected)
+
+        expect(formatCssColor(requireValue(parsed))).toBe(expected)
       }
     },
   )
@@ -314,8 +322,9 @@ describe('static absolute CSS color calculations', () => {
     'retains missing components when normalizing %s',
     (source, expected, missing) => {
       const parsed = parseCssColorExpression(source)
+
       expect(parsed?.missing).toStrictEqual(missing)
-      expect(parsed && formatCssColor(parsed)).toBe(expected)
+      expect(formatCssColor(requireValue(parsed))).toBe(expected)
     },
   )
 
@@ -324,6 +333,7 @@ describe('static absolute CSS color calculations', () => {
       createCssColor('hwb', [0, 1e308, 1e308]),
       'srgb',
     )
+
     expect(converted.channels).toStrictEqual([0.5, 0.5, 0.5])
     expect(formatCssColor(converted)).toBe('rgb(128, 128, 128)')
   })
@@ -439,6 +449,7 @@ describe('static absolute CSS color calculations', () => {
       expect(parseCssColorExpression(invalid)).toBeNull()
       const valid = 'rgb(calc(255) 0 0)'
       const source = `${invalid}; ${valid}`
+
       expect(findColorFunctions(source).at(-1)).toStrictEqual({
         start: invalid.length + 2,
         end: source.length,
@@ -468,6 +479,7 @@ describe('static absolute CSS color calculations', () => {
     'enforces the shared math nesting limit for %s()',
     name => {
       const component = `${`${name}(`.repeat(32)}1${')'.repeat(32)}`
+
       expect(parseCssColorExpression(`rgb(${component} 0 0)`)).not.toBeNull()
       expect(
         parseCssColorExpression(`rgb(${name}(${component}) 0 0)`),
@@ -478,6 +490,7 @@ describe('static absolute CSS color calculations', () => {
   it('enforces math token and source length limits at component boundaries', () => {
     const maxTokens = `min(${Array.from({ length: 127 }, () => '1').join(',')})`
     const maxLength = `calc(${' '.repeat(4089)}1)`
+
     expect(maxLength).toHaveLength(4096)
     expect(parseCssColorExpression(`rgb(${maxTokens} 0 0)`)).not.toBeNull()
     expect(parseCssColorExpression(`rgb(${maxLength} 0 0)`)).not.toBeNull()
@@ -501,6 +514,7 @@ describe('static absolute CSS color calculations', () => {
     invalid => {
       const valid = 'rgb(min(255, 300) calc(0) max(0, -1))'
       const source = `${invalid}; ${valid}`
+
       expect(parseCssColorExpression(invalid)).toBeNull()
       expect(findColorFunctions(source)).toStrictEqual([
         {
@@ -512,3 +526,7 @@ describe('static absolute CSS color calculations', () => {
     },
   )
 })
+
+function expectedSpace(space: string): string {
+  return space === 'xyz' ? 'xyz-d65' : space
+}

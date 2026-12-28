@@ -1,5 +1,5 @@
 import { workspace } from 'vscode'
-import type { CancellationToken, Uri } from 'vscode'
+import type { CancellationToken, TextDocument, Uri } from 'vscode'
 import type { ColorMatch, StrategyContext } from '../../engine/detection'
 import {
   getStrategies,
@@ -9,7 +9,9 @@ import { runColorDetectors } from '../../engine/detection/run-detectors'
 import type { NestedScopedConfigs } from '../../meta'
 import { parseResolvedColor } from '../../shared/color/presentation'
 import { readObjectConfigValue } from '../../shared/config-value'
+import { isCancelled } from '../../shared/guards'
 import { logger } from '../../shared/logger'
+import { visitInOrder } from '../../shared/sequential'
 import { createWorkspaceReadBudget } from '../../shared/workspace/read-budget'
 import {
   groupWorkspaceColorOccurrences,
@@ -284,25 +286,22 @@ export class WorkspacePaletteScanConfigurationError extends Error {
  */
 export async function scanWorkspacePalette({
   cancellationToken,
-  config,
+  config: inputConfig,
   onProgress,
   workspaceIsTrusted,
 }: ScanWorkspacePaletteOptions): Promise<WorkspacePaletteResult | null> {
-  config = createWorkspacePaletteScanConfig(config)
+  const config = createWorkspacePaletteScanConfig(inputConfig)
   const include = validateGlob(config.workspacePaletteInclude, 'include')
   const exclude = validateGlob(config.workspacePaletteExclude, 'exclude')
 
   const uris = await findWorkspaceUris(include, exclude, cancellationToken)
+
   if (!uris) {
     return null
   }
 
   const truncated = uris.length > MAX_CANDIDATE_COUNT
-  const candidates = uris
-    .toSorted((left, right) =>
-      compareCodeUnits(left.toString(), right.toString()),
-    )
-    .slice(0, MAX_CANDIDATE_COUNT)
+  const candidates = selectCandidates(uris)
   const retention: OccurrenceRetentionState = {
     occurrenceTruncated: false,
     occurrences: [],
@@ -311,129 +310,37 @@ export async function scanWorkspacePalette({
   const workspaceReadBudget = createWorkspaceReadBudget(
     MAX_DEPENDENCY_READ_COUNT,
   )
-  let scannedFileCount = 0
-  let skippedFileCount = 0
-
-  const reportProgress = (): void => {
-    onProgress?.({
-      occurrenceTruncated: retention.occurrenceTruncated,
-      processedFileCount: scannedFileCount + skippedFileCount,
-      scannedFileCount,
-      skippedFileCount,
-      totalFileCount: candidates.length,
-      truncated,
-    })
-  }
-
-  for (const uri of candidates) {
-    if (retention.occurrences.length >= MAX_RETAINED_OCCURRENCE_COUNT) {
-      retention.occurrenceTruncated = true
-      reportProgress()
-      break
-    }
-    if (cancellationToken.isCancellationRequested) {
-      return null
-    }
-
-    let stat
-    try {
-      stat = await workspace.fs.stat(uri)
-    } catch {
-      if (cancellationToken.isCancellationRequested) {
-        return null
-      }
-      skippedFileCount++
-      reportProgress()
-      continue
-    }
-
-    if (cancellationToken.isCancellationRequested) {
-      return null
-    }
-    if (stat.size > MAX_SOURCE_BYTE_LENGTH) {
-      skippedFileCount++
-      reportProgress()
-      continue
-    }
-
-    if (cancellationToken.isCancellationRequested) {
-      return null
-    }
-
-    let document
-    try {
-      document = await workspace.openTextDocument(uri)
-    } catch {
-      if (cancellationToken.isCancellationRequested) {
-        return null
-      }
-      skippedFileCount++
-      reportProgress()
-      continue
-    }
-
-    if (cancellationToken.isCancellationRequested) {
-      return null
-    }
-
-    const text = document.getText()
-    if (shouldSkipDocument(text, document.languageId, config)) {
-      skippedFileCount++
-      reportProgress()
-      continue
-    }
-
-    const context: StrategyContext = {
-      signal: cancellationToken,
-      ansiPalette: config.ansiPalette,
-      languageId: document.languageId,
-      filePath: document.uri.toString(),
-      namedColorMatchMode: config.namedColorMatchMode,
-      tailwindColorMode: config.tailwindColorMode,
-      tailwindStylesheetPaths: config.tailwindStylesheetPaths,
-      resolveScssVariablesAcrossFiles: config.resolveScssVariablesAcrossFiles,
-      scssLoadPaths: config.scssLoadPaths,
-      resolveCssVariablesAcrossFiles: config.resolveCssVariablesAcrossFiles,
-      cssVariablePaths: config.cssVariablePaths,
-      cssVariableTrustedSelectors: config.cssVariableTrustedSelectors,
-      designTokenJsonMode: config.designTokenJsonMode,
-      resolveDesignTokensAcrossFiles: config.resolveDesignTokensAcrossFiles,
-      useARGB: config.useARGB,
-      workspaceIsTrusted,
-      workspaceReadBudget,
-    }
-
-    if (cancellationToken.isCancellationRequested) {
-      return null
-    }
-
-    const matches = await runColorDetectors({
-      context,
-      detectors: getStrategies(
-        document.languageId,
+  const progress = createProgressReporter(
+    retention,
+    candidates.length,
+    truncated,
+    onProgress,
+  )
+  const uriResult = await visitInOrder(
+    candidates,
+    createPaletteVisitor(
+      {
         config,
-        document.uri.toString(),
-      ),
-      onDetectorError: message => logger.error(message),
-      text,
-    })
+        cancellationToken,
+        workspaceIsTrusted,
+        retention,
+        workspaceReadBudget,
+      },
+      progress.reportProgress,
+    ),
+  )
 
-    if (cancellationToken.isCancellationRequested) {
-      return null
-    }
-
-    retainFileOccurrences(matches, text, document.uri.toString(), retention)
-    scannedFileCount++
-    reportProgress()
+  if (uriResult !== undefined && uriResult !== 'stop') {
+    return uriResult
   }
 
-  if (cancellationToken.isCancellationRequested) {
+  if (isCancelled(cancellationToken)) {
     return null
   }
+
   return groupWorkspaceColorOccurrences(retention.occurrences, {
     occurrenceTruncated: retention.occurrenceTruncated,
-    scannedFileCount,
-    skippedFileCount,
+    ...progress.counts,
     truncated,
   })
 }
@@ -446,33 +353,43 @@ function retainFileOccurrences(
   text: string,
   uri: string,
   state: OccurrenceRetentionState,
-): void {
+) {
+  let truncated = false
+
   const seen = new Set<string>()
   let retainedCount = 0
+
   for (const match of matches) {
     if (!isValidMatchRange(match.start, match.end, text.length)) {
       continue
     }
+
     const key = `${match.start}:${match.end}:${match.color}`
+
     if (seen.has(key) || !parseResolvedColor(match.color)) {
       continue
     }
+
     if (retainedCount >= MAX_OCCURRENCES_PER_FILE) {
-      state.occurrenceTruncated = true
+      truncated = true
       break
     }
+
     if (
       !state.retainedColors.has(match.color) &&
       state.retainedColors.size >= MAX_PALETTE_COLOR_COUNT
     ) {
-      state.occurrenceTruncated = true
+      truncated = true
       continue
     }
+
     seen.add(key)
+
     if (state.occurrences.length >= MAX_RETAINED_OCCURRENCE_COUNT) {
-      state.occurrenceTruncated = true
+      truncated = true
       break
     }
+
     state.retainedColors.add(match.color)
     state.occurrences.push({
       color: match.color,
@@ -483,6 +400,8 @@ function retainFileOccurrences(
     })
     retainedCount++
   }
+
+  return truncated
 }
 
 /**
@@ -517,7 +436,7 @@ async function findWorkspaceUris(
   exclude: string,
   cancellationToken: CancellationToken,
 ): Promise<readonly Uri[] | null> {
-  if (cancellationToken.isCancellationRequested) {
+  if (isCancelled(cancellationToken)) {
     return null
   }
 
@@ -528,11 +447,13 @@ async function findWorkspaceUris(
       FIND_FILES_RESULT_LIMIT,
       cancellationToken,
     )
-    return cancellationToken.isCancellationRequested ? null : uris
+
+    return isCancelled(cancellationToken) ? null : uris
   } catch (error) {
-    if (cancellationToken.isCancellationRequested) {
+    if (isCancelled(cancellationToken)) {
       return null
     }
+
     throw new WorkspacePaletteScanConfigurationError(
       'The workspace palette include or exclude glob is invalid.',
       { cause: error },
@@ -563,9 +484,11 @@ function compareCodeUnits(left: string, right: string): number {
   if (left < right) {
     return -1
   }
+
   if (left > right) {
     return 1
   }
+
   return 0
 }
 
@@ -578,6 +501,7 @@ function validateGlob(value: string, name: 'exclude' | 'include'): string {
       `The workspace palette ${name} glob must not be empty.`,
     )
   }
+
   return value
 }
 
@@ -596,4 +520,170 @@ function isValidMatchRange(
     end > start &&
     end <= length
   )
+}
+
+async function openCandidate(uri: Uri, token: CancellationToken) {
+  try {
+    const stat = await workspace.fs.stat(uri)
+
+    if (isCancelled(token) || stat.size > MAX_SOURCE_BYTE_LENGTH) {
+      return undefined
+    }
+
+    return await workspace.openTextDocument(uri)
+  } catch {
+    return undefined
+  }
+}
+
+interface PaletteScanContext {
+  config: WorkspacePaletteScanConfig
+  cancellationToken: CancellationToken
+  workspaceIsTrusted: boolean
+  retention: OccurrenceRetentionState
+  workspaceReadBudget: ReturnType<typeof createWorkspaceReadBudget>
+}
+
+function createPaletteVisitor(
+  input: PaletteScanContext,
+  reportProgress: (result?: 'skipped' | 'scanned') => void,
+) {
+  const { config, cancellationToken, retention } = input
+
+  return async (uri: Uri) => {
+    if (retention.occurrences.length >= MAX_RETAINED_OCCURRENCE_COUNT) {
+      retention.occurrenceTruncated = true
+      reportProgress()
+
+      return 'stop' as const
+    }
+
+    if (isCancelled(cancellationToken)) {
+      return null
+    }
+
+    const document = await openCandidate(uri, cancellationToken)
+
+    if (isCancelled(cancellationToken)) {
+      return null
+    }
+
+    if (!document) {
+      reportProgress('skipped')
+
+      return undefined
+    }
+
+    const text = document.getText()
+
+    if (shouldSkipDocument(text, document.languageId, config)) {
+      reportProgress('skipped')
+
+      return undefined
+    }
+
+    const context = paletteStrategyContext(input, document)
+
+    if (isCancelled(cancellationToken)) {
+      return null
+    }
+
+    const matches = await runColorDetectors({
+      context,
+      detectors: getStrategies(
+        document.languageId,
+        config,
+        document.uri.toString(),
+      ),
+      onDetectorError: message => logger.error(message),
+      text,
+    })
+
+    if (isCancelled(cancellationToken)) {
+      return null
+    }
+
+    if (
+      retainFileOccurrences(matches, text, document.uri.toString(), retention)
+    ) {
+      retention.occurrenceTruncated = true
+    }
+
+    reportProgress('scanned')
+
+    return undefined
+  }
+}
+
+function paletteStrategyContext(
+  input: PaletteScanContext,
+  document: TextDocument,
+) {
+  const { config, cancellationToken, workspaceReadBudget, workspaceIsTrusted } =
+    input
+  const context: StrategyContext = {
+    signal: cancellationToken,
+    ansiPalette: config.ansiPalette,
+    languageId: document.languageId,
+    filePath: document.uri.toString(),
+    namedColorMatchMode: config.namedColorMatchMode,
+    tailwindColorMode: config.tailwindColorMode,
+    tailwindStylesheetPaths: config.tailwindStylesheetPaths,
+    resolveScssVariablesAcrossFiles: config.resolveScssVariablesAcrossFiles,
+    scssLoadPaths: config.scssLoadPaths,
+    resolveCssVariablesAcrossFiles: config.resolveCssVariablesAcrossFiles,
+    cssVariablePaths: config.cssVariablePaths,
+    cssVariableTrustedSelectors: config.cssVariableTrustedSelectors,
+    designTokenJsonMode: config.designTokenJsonMode,
+    resolveDesignTokensAcrossFiles: config.resolveDesignTokensAcrossFiles,
+    useARGB: config.useARGB,
+    workspaceIsTrusted,
+    workspaceReadBudget,
+  }
+
+  return context
+}
+
+function selectCandidates(uris: readonly Uri[]) {
+  const candidates = uris
+    .toSorted((left, right) =>
+      compareCodeUnits(left.toString(), right.toString()),
+    )
+    .slice(0, MAX_CANDIDATE_COUNT)
+
+  return candidates
+}
+
+function createProgressReporter(
+  retention: OccurrenceRetentionState,
+  totalFileCount: number,
+  truncated: boolean,
+  onProgress: ScanWorkspacePaletteOptions['onProgress'],
+) {
+  const counts = { scannedFileCount: 0, skippedFileCount: 0 }
+  const reportProgress = (result?: 'skipped' | 'scanned') => {
+    if (result === 'scanned') {
+      counts.scannedFileCount++
+    }
+
+    if (result === 'skipped') {
+      counts.skippedFileCount++
+    }
+
+    const { scannedFileCount, skippedFileCount } = counts
+
+    onProgress?.({
+      occurrenceTruncated: retention.occurrenceTruncated,
+      processedFileCount: scannedFileCount + skippedFileCount,
+      scannedFileCount,
+      skippedFileCount,
+      totalFileCount,
+      truncated,
+    })
+  }
+
+  return {
+    counts,
+    reportProgress,
+  }
 }

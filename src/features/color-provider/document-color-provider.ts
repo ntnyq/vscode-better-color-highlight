@@ -21,6 +21,7 @@ import { preserveHexStyle } from '../../extension/commands/source-format'
 import { config } from '../../extension/config'
 import {
   formatColorPresentation,
+  parseResolvedColor,
   getColorPresentationsFromRgba,
 } from '../../shared/color/presentation'
 import type { ColorPresentationFormat } from '../../shared/color/presentation'
@@ -163,30 +164,27 @@ export function createColorInformation(
   unique = false,
 ): ColorInformation[] {
   const result: ColorInformation[] = []
-  let previous: string | undefined
-  let nativeColor: Color | undefined
 
-  for (const { match, color } of nativeColorMatches(matches, unique)) {
+  for (const { match, color } of nativeColorMatches(
+    matches,
+    unique,
+    createNativeColor,
+  )) {
     const start = document.positionAt(match.start)
     const end = document.positionAt(match.end)
-    const range = new Range(start, end)
 
-    // VS Code colors are immutable. Keep ranges independent and reuse the
-    // channel object across consecutive matches without a document-wide map.
-    if (!nativeColor || previous !== match.color) {
-      previous = match.color
-      nativeColor = new Color(
-        color.r / 255,
-        color.g / 255,
-        color.b / 255,
-        color.a,
-      )
-    }
-
-    result.push(new ColorInformation(range, nativeColor))
+    result.push(new ColorInformation(new Range(start, end), color))
   }
 
   return result
+}
+
+function createNativeColor(source: string) {
+  const color = parseResolvedColor(source)
+
+  return color
+    ? new Color(color.r / 255, color.g / 255, color.b / 255, color.a)
+    : null
 }
 
 /**

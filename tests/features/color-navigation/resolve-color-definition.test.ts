@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import type * as AndroidDefinitionModule from '../../../src/engine/strategies/android-resources/definition'
 import type * as CssSourcesModule from '../../../src/engine/strategies/css-vars/sources'
 import type * as TailwindDefinitionModule from '../../../src/engine/strategies/tailwind-theme/definition'
-import type * as LoggerModule from '../../../src/shared/logger'
 
 const loggerError = vi.fn<(message: unknown) => void>()
 const resolveAndroidColorDefinition = vi.fn<
@@ -15,13 +14,9 @@ const resolveTailwindColorDefinition = vi.fn<
   typeof TailwindDefinitionModule.resolveTailwindColorDefinition
 >(() => Promise.resolve(null))
 
-vi.mock(
-  import('../../../src/shared/logger'),
-  () =>
-    ({
-      logger: { error: loggerError },
-    }) as unknown as typeof LoggerModule,
-)
+vi.mock('../../../src/shared/logger', () => ({
+  logger: { error: loggerError },
+}))
 vi.mock(import('../../../src/engine/strategies/css-vars/sources'), () => ({
   loadCssVarSourceDeclarations,
 }))
@@ -33,7 +28,9 @@ vi.mock(
 )
 vi.mock(
   import('../../../src/engine/strategies/android-resources/definition'),
-  () => ({ resolveAndroidColorDefinition }),
+  () => ({
+    resolveAndroidColorDefinition,
+  }),
 )
 
 const baseContext = {
@@ -68,6 +65,7 @@ describe('resolveColorDefinition', () => {
       targetRange: { start: 11, end: 43 },
       targetSelectionRange: { start: 24, end: 29 },
     }
+
     resolveAndroidColorDefinition.mockResolvedValueOnce(target)
     await expect(
       resolveColorDefinition(text, 20, context),
@@ -97,6 +95,7 @@ describe('resolveColorDefinition', () => {
       targetRange: { start: 9, end: 31 },
       targetSelectionRange: { start: 9, end: 22 },
     }
+
     resolveTailwindColorDefinition.mockResolvedValueOnce(expected)
     const { resolveColorDefinition } =
       await import('../../../src/features/color-navigation/resolve-color-definition')
@@ -205,6 +204,7 @@ describe('resolveColorDefinition', () => {
         }),
       ).resolves.not.toBeNull()
     }
+
     expect(resolveTailwindColorDefinition).not.toHaveBeenCalled()
   })
 
@@ -291,8 +291,9 @@ describe('resolveColorDefinition', () => {
     })
 
     const workspaceReadBudget = expect.objectContaining({
-      tryClaim: expect.any(Function),
-    })
+      tryClaim: expect.any(Function) as unknown,
+    }) as unknown
+
     expect(loadCssVarSourceDeclarations).toHaveBeenCalledWith(
       expect.objectContaining({ signal, workspaceReadBudget }),
     )

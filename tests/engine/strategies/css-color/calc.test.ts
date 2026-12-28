@@ -66,6 +66,7 @@ describe('bounded CSS color calculations', () => {
     ['calc(min(.5turn, 300deg) + 100grad)', 270],
   ])('normalizes angle units in %s', (source, value) => {
     const calculated = evaluateColorCalc(source, CHANNELS)
+
     expect(calculated?.unit).toBe('angle')
     expect(calculated?.value).toBeCloseTo(value, 12)
   })
@@ -161,6 +162,7 @@ describe('bounded CSS color calculations', () => {
     'rejects a non-finite channel value %s before selecting a branch',
     value => {
       const channels = new Map([['r', value]])
+
       for (const source of [
         'r',
         'min(0, r)',
@@ -176,6 +178,7 @@ describe('bounded CSS color calculations', () => {
 
   it('accepts 4096 characters and rejects a longer expression', () => {
     const source = `min(${' '.repeat(4090)}1)`
+
     expect(source).toHaveLength(4096)
     expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(`${source} `, CHANNELS)).toBeNull()
@@ -183,6 +186,7 @@ describe('bounded CSS color calculations', () => {
 
   it('accepts 256 tokens and rejects additional arguments', () => {
     const source = `min(${Array.from({ length: 127 }, () => '1').join(',')})`
+
     expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(source.replace(')', ',1)'), CHANNELS)).toBeNull()
   })
@@ -191,6 +195,7 @@ describe('bounded CSS color calculations', () => {
     'bounds nested %s() calls at depth 32',
     name => {
       const source = `${`${name}(`.repeat(32)}1${')'.repeat(32)}`
+
       expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
       expect(evaluateColorCalc(`${name}(${source})`, CHANNELS)).toBeNull()
     },
@@ -198,12 +203,14 @@ describe('bounded CSS color calculations', () => {
 
   it('shares the nesting limit between calculations and comparisons', () => {
     const source = `${'calc(min('.repeat(16)}1${'))'.repeat(16)}`
+
     expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(`max(${source})`, CHANNELS)).toBeNull()
   })
 
   it('counts clamp nesting even when its bounds are none', () => {
     const source = `${'clamp(none,'.repeat(32)}1${',none)'.repeat(32)}`
+
     expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(`clamp(none,${source},none)`, CHANNELS)).toBeNull()
   })

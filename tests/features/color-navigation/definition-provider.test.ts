@@ -1,9 +1,8 @@
-import type * as ReactiveVscode from 'reactive-vscode'
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 import type * as ResolverModule from '../../../src/features/color-navigation/resolve-color-definition'
 import type { NestedScopedConfigs } from '../../../src/meta'
-import type * as LoggerModule from '../../../src/shared/logger'
 
 class TestRange {
   public readonly start: unknown
@@ -71,36 +70,24 @@ const configSnapshot: NestedScopedConfigs = {
   debug: false,
 }
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      EndOfLine: { LF: 1, CRLF: 2 },
-      Range: TestRange,
-      Uri: TestUri,
-      workspace: workspaceMock,
-    }) as unknown as Partial<typeof Vscode>,
-)
-vi.mock(
-  import('reactive-vscode'),
-  () =>
-    ({
-      defineConfig: () => configSnapshot,
-    }) as unknown as Partial<typeof ReactiveVscode>,
-)
+vi.mock('vscode', () => ({
+  EndOfLine: { LF: 1, CRLF: 2 },
+  Range: TestRange,
+  Uri: TestUri,
+  workspace: workspaceMock,
+}))
+vi.mock('reactive-vscode', () => ({
+  defineConfig: () => configSnapshot,
+}))
 vi.mock(
   import('../../../src/features/color-navigation/resolve-color-definition'),
   () => ({
     resolveColorDefinition,
   }),
 )
-vi.mock(
-  import('../../../src/shared/logger'),
-  () =>
-    ({
-      logger: { error: loggerError },
-    }) as unknown as typeof LoggerModule,
-)
+vi.mock('../../../src/shared/logger', () => ({
+  logger: { error: loggerError },
+}))
 
 /**
  * Create a text document fixture with offset-based position conversion.
@@ -110,18 +97,22 @@ function createDocument(
   text = '0123456789',
   languageId = 'css',
 ) {
-  return {
+  return fromPartial<Vscode.TextDocument>({
     getText: () => text,
     languageId,
     offsetAt: ({ offset }: { offset: number }) => offset,
-    positionAt: (offset: number) => ({ offset }),
+    positionAt(offset: number) {
+      return {
+        offset,
+      }
+    },
     uri: new TestUri(uri),
-  } as unknown as Vscode.TextDocument
+  })
 }
 
-const activeToken = {
+const activeToken = fromPartial<Vscode.CancellationToken>({
   isCancellationRequested: false,
-} as Vscode.CancellationToken
+})
 
 describe('provideColorDefinition', () => {
   beforeEach(() => {
@@ -150,7 +141,11 @@ describe('provideColorDefinition', () => {
     ]) {
       mutate()
       await expect(
-        provideColorDefinition(document, { offset: 4 } as never, activeToken),
+        provideColorDefinition(
+          document,
+          fromPartial<Vscode.Position & { offset: number }>({ offset: 4 }),
+          activeToken,
+        ),
       ).resolves.toBeUndefined()
       configSnapshot.enable = true
       configSnapshot.enableColorNavigation = true
@@ -158,13 +153,14 @@ describe('provideColorDefinition', () => {
       configSnapshot.maxFileSize = 1_000_000
       workspaceMock.isTrusted = true
     }
+
     await expect(
       provideColorDefinition(
         document,
-        { offset: 4 } as never,
-        {
+        fromPartial<Vscode.Position & { offset: number }>({ offset: 4 }),
+        fromPartial<Vscode.CancellationToken>({
           isCancellationRequested: true,
-        } as Vscode.CancellationToken,
+        }),
       ),
     ).resolves.toBeUndefined()
     expect(resolveColorDefinition).not.toHaveBeenCalled()
@@ -180,7 +176,7 @@ describe('provideColorDefinition', () => {
 
     await provideColorDefinition(
       createDocument(),
-      { offset: 4 } as never,
+      fromPartial<Vscode.Position & { offset: number }>({ offset: 4 }),
       activeToken,
     )
 
@@ -219,7 +215,7 @@ describe('provideColorDefinition', () => {
         'class="bg-brand"',
         languageId,
       ),
-      { offset: 10 } as never,
+      fromPartial<Vscode.Position & { offset: number }>({ offset: 10 }),
       activeToken,
     )
 
@@ -242,7 +238,7 @@ describe('provideColorDefinition', () => {
           'class="bg-brand"',
           'templating-language',
         ),
-        { offset: 10 } as never,
+        fromPartial<Vscode.Position & { offset: number }>({ offset: 10 }),
         activeToken,
       ),
     ).resolves.toBeUndefined()
@@ -261,7 +257,7 @@ describe('provideColorDefinition', () => {
 
     const result = await provideColorDefinition(
       createDocument(),
-      { offset: 3 } as never,
+      fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
       activeToken,
     )
 
@@ -284,38 +280,43 @@ describe('provideColorDefinition', () => {
       targetSelectionRange: { start: 1, end: 4 },
     })
     const target = createDocument('file:///workspace/tokens.css')
+
     openTextDocument.mockResolvedValue(target)
     const { provideColorDefinition } =
       await import('../../../src/features/color-navigation/definition-provider')
 
     const result = await provideColorDefinition(
       createDocument(),
-      { offset: 3 } as never,
+      fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
       activeToken,
     )
+
     expect(result?.[0].targetSelectionRange).toStrictEqual(
       new TestRange({ offset: 1 }, { offset: 4 }),
     )
     expect(openTextDocument).toHaveBeenCalledTimes(1)
 
     let checks = 0
+
     await expect(
       provideColorDefinition(
         createDocument(),
-        { offset: 3 } as never,
-        {
+        fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
+        fromPartial<Vscode.CancellationToken>({
           get isCancellationRequested() {
             return ++checks > 1
           },
-        } as Vscode.CancellationToken,
+        }),
       ),
     ).resolves.toBeUndefined()
   })
 
   it('honors cancellation after asynchronous Tailwind resolution', async () => {
     let cancelled = false
+
     resolveColorDefinition.mockImplementationOnce(() => {
       cancelled = true
+
       return Promise.resolve({
         originRange: { start: 2, end: 5 },
         targetFilePath: 'file:///workspace/theme.css',
@@ -329,12 +330,12 @@ describe('provideColorDefinition', () => {
     await expect(
       provideColorDefinition(
         createDocument('file:///workspace/page.html', 'class="bg-brand"'),
-        { offset: 10 } as never,
-        {
+        fromPartial<Vscode.Position & { offset: number }>({ offset: 10 }),
+        fromPartial<Vscode.CancellationToken>({
           get isCancellationRequested() {
             return cancelled
           },
-        } as Vscode.CancellationToken,
+        }),
       ),
     ).resolves.toBeUndefined()
     expect(openTextDocument).not.toHaveBeenCalled()
@@ -343,11 +344,12 @@ describe('provideColorDefinition', () => {
   it('isolates resolver and target-open failures with logging', async () => {
     const { provideColorDefinition } =
       await import('../../../src/features/color-navigation/definition-provider')
+
     resolveColorDefinition.mockRejectedValueOnce(new Error('resolver failed'))
     await expect(
       provideColorDefinition(
         createDocument(),
-        { offset: 3 } as never,
+        fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
         activeToken,
       ),
     ).resolves.toBeUndefined()
@@ -362,7 +364,7 @@ describe('provideColorDefinition', () => {
     await expect(
       provideColorDefinition(
         createDocument(),
-        { offset: 3 } as never,
+        fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
         activeToken,
       ),
     ).resolves.toBeUndefined()
@@ -376,11 +378,11 @@ describe('provideColorDefinition', () => {
         await import('../../../src/features/color-navigation/definition-provider')
       let version = 1
       const document = createDocument()
+
       Object.defineProperty(document, 'version', { get: () => version })
       resolveColorDefinition.mockImplementationOnce(() => {
-        if (phase === 'resolve') {
-          version++
-        }
+        version += Number(phase === 'resolve')
+
         return Promise.resolve({
           originRange: { start: 2, end: 5 },
           targetFilePath: 'file:///workspace/res/values/colors.xml',
@@ -390,18 +392,24 @@ describe('provideColorDefinition', () => {
       })
       openTextDocument.mockImplementationOnce(() => {
         version++
+
         return Promise.resolve(createDocument())
       })
       await expect(
-        provideColorDefinition(document, { offset: 3 } as never, activeToken),
+        provideColorDefinition(
+          document,
+          fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
+          activeToken,
+        ),
       ).resolves.toBeUndefined()
-      expect(openTextDocument).toHaveBeenCalledTimes(phase === 'open' ? 1 : 0)
+      expect(openTextDocument).toHaveBeenCalledTimes(Number(phase === 'open'))
     },
   )
 
   it('discards a target whose text changed after resource indexing', async () => {
     const { provideColorDefinition } =
       await import('../../../src/features/color-navigation/definition-provider')
+
     resolveColorDefinition.mockResolvedValueOnce({
       originRange: { start: 2, end: 5 },
       targetFilePath: 'file:///workspace/res/values/colors.xml',
@@ -415,7 +423,7 @@ describe('provideColorDefinition', () => {
     await expect(
       provideColorDefinition(
         createDocument(),
-        { offset: 3 } as never,
+        fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
         activeToken,
       ),
     ).resolves.toBeUndefined()
@@ -430,6 +438,7 @@ describe('provideColorDefinition', () => {
       const targetFilePath = 'file:///workspace/colors.css'
       const targetText = '/* colors */\r\n:root {\n  --accent: #f00;\r\n}'
       const openedText = targetText.replaceAll(/\r\n|\n/gu, eol)
+
       resolveColorDefinition.mockResolvedValueOnce({
         originRange: { start: 2, end: 5 },
         targetFilePath,
@@ -445,12 +454,12 @@ describe('provideColorDefinition', () => {
       })
       openTextDocument.mockResolvedValueOnce({
         ...createDocument(targetFilePath, openedText),
-        eol: eol === '\r\n' ? EndOfLine.CRLF : EndOfLine.LF,
+        eol: lineEnding(eol, EndOfLine),
       })
       await expect(
         provideColorDefinition(
           createDocument(),
-          { offset: 3 } as never,
+          fromPartial<Vscode.Position & { offset: number }>({ offset: 3 }),
           activeToken,
         ),
       ).resolves.toMatchObject([
@@ -468,3 +477,10 @@ describe('provideColorDefinition', () => {
     },
   )
 })
+
+function lineEnding(
+  eol: string,
+  EndOfLine: typeof Vscode.EndOfLine,
+): Vscode.EndOfLine {
+  return eol === '\r\n' ? EndOfLine.CRLF : EndOfLine.LF
+}

@@ -2,20 +2,19 @@ import { join } from 'node:path'
 import { isString } from '@ntnyq/utils'
 import { describe, expect, it, vi } from 'vitest'
 import type * as CssVarSourcesModule from '../../../../src/engine/strategies/css-vars/sources'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
 import type { WorkspaceFindFilesPattern } from '../../../../src/shared/workspace/file-system'
 
 const fileStats = new Map<string, { mtimeMs: number; size: number }>()
 const fileTexts = new Map<string, string>()
 const directories = new Map<string, string[]>()
 const globMatches = new Map<string, string[]>()
+
 type WorkspaceFindFilesMockPattern = string | WorkspaceFindFilesPattern
-const cssVarSourcesModulePath =
-  '../../../../src/engine/strategies/css-vars/sources.ts'
 
 const readFileMock = vi.fn<(filePath: unknown) => Promise<string>>(filePath => {
   const normalizedFilePath = String(filePath)
   const text = fileTexts.get(normalizedFilePath)
+
   if (text === undefined) {
     throw new Error(`Missing file: ${normalizedFilePath}`)
   }
@@ -27,6 +26,7 @@ const statMock = vi.fn<
 >(filePath => {
   const normalizedFilePath = String(filePath)
   const stats = fileStats.get(normalizedFilePath)
+
   if (!stats) {
     throw new Error(`Missing file: ${normalizedFilePath}`)
   }
@@ -44,14 +44,13 @@ const findFilesMock = vi.fn<
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      findWorkspaceFiles: findFilesMock,
-      readWorkspaceFile: readFileMock,
-      statWorkspaceFile: statMock,
-      workspacePathIsDirectory: isDirectoryMock,
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+  async importActual => ({
+    ...(await importActual()),
+    findWorkspaceFiles: findFilesMock,
+    readWorkspaceFile: readFileMock,
+    statWorkspaceFile: statMock,
+    workspacePathIsDirectory: isDirectoryMock,
+  }),
 )
 
 describe('css variable source cache', () => {
@@ -61,6 +60,7 @@ describe('css variable source cache', () => {
 
     const dir = '/tmp/better-color-css-vars'
     const tokensPath = join(dir, 'tokens.css')
+
     setFile(tokensPath, ':root { --brand: #336699; }\n')
 
     const declarations = await loadCssVarSourceDeclarations({
@@ -328,6 +328,7 @@ describe('css variable source cache', () => {
     const dir = '/tmp/better-color-css-vars-unreadable'
     const readablePath = join(dir, 'readable.css')
     const unreadablePath = join(dir, 'unreadable.css')
+
     setFile(readablePath, ':root { --brand: #336699; }\n')
     fileStats.set(unreadablePath, { mtimeMs: 1, size: 24 })
 
@@ -347,6 +348,7 @@ describe('css variable source cache', () => {
     const { loadCssVarSourceDeclarations } = await importCssVarSources()
     let cancelled = false
     const deferred = Promise.withResolvers<{ mtimeMs: number; size: number }>()
+
     statMock.mockReturnValueOnce(deferred.promise)
     const promise = loadCssVarSourceDeclarations({
       filePath: '/tmp/entry.css',
@@ -372,6 +374,7 @@ describe('css variable source cache', () => {
     const { loadCssVarSourceDeclarations } = await importCssVarSources()
     const workspaceReadBudget = createTestBudget(2)
     const dir = '/tmp/better-color-css-vars-budget'
+
     for (const [name, color] of [
       ['one', '#111111'],
       ['two', '#222222'],
@@ -379,6 +382,7 @@ describe('css variable source cache', () => {
     ]) {
       setFile(join(dir, `${name}.css`), `:root { --${name}: ${color}; }\n`)
     }
+
     const options = {
       filePath: join(dir, 'entry.css'),
       paths: ['one.css', 'one.css', 'two.css', 'three.css'],
@@ -403,9 +407,11 @@ describe('css variable source cache', () => {
     const { loadCssVarSourceDeclarations } = await importCssVarSources()
     const dir = '/tmp/better-color-css-vars-probe-budget'
     const tokensPath = join(dir, 'tokens.css')
+
     setFile(tokensPath, ':root { --brand: #336699; }\n')
 
     const exhaustedBudget = createTestBudget(1)
+
     exhaustedBudget.tryClaim(join(dir, 'already-claimed.css'))
     await expect(
       loadCssVarSourceDeclarations({
@@ -420,6 +426,7 @@ describe('css variable source cache', () => {
     expect(readFileMock).not.toHaveBeenCalled()
 
     const repeatedBudget = createTestBudget(1)
+
     repeatedBudget.tryClaim(tokensPath)
     await expect(
       loadCssVarSourceDeclarations({
@@ -441,6 +448,7 @@ describe('css variable source cache', () => {
     const directoryPath = join(dir, 'tokens')
     const directoryFile = join(directoryPath, 'brand.css')
     const globFile = join(dir, 'shared', 'accent.scss')
+
     directories.set(directoryPath, [])
     globMatches.set(
       createGlobMatchKey({
@@ -474,7 +482,7 @@ describe('css variable source cache', () => {
  * Import the CSS variable source loader after test mocks are installed.
  */
 function importCssVarSources(): Promise<typeof CssVarSourcesModule> {
-  return import(cssVarSourcesModulePath) as Promise<typeof CssVarSourcesModule>
+  return import('../../../../src/engine/strategies/css-vars/sources.ts')
 }
 
 /**
@@ -519,15 +527,19 @@ function createGlobMatchKey(pattern: WorkspaceFindFilesMockPattern): string {
  */
 function createTestBudget(maximum: number) {
   const claimed = new Set<string>()
+
   return {
     tryClaim(identity: string) {
       if (claimed.has(identity)) {
         return true
       }
+
       if (claimed.size >= maximum) {
         return false
       }
+
       claimed.add(identity)
+
       return true
     },
   }

@@ -13,11 +13,13 @@ export function getOffsetRange(value: unknown): OffsetRange | undefined {
   }
 
   const { end, start } = value
+
   if (!isNumber(start) || !isNumber(end)) {
     return undefined
   }
 
   const range = { end, start }
+
   return isValidOffsetRange(range) ? range : undefined
 }
 

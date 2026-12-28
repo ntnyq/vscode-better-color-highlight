@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getColorPresentations } from '../../../src/shared/color/presentation'
 
-describe(getColorPresentations, () => {
+describe('getColorPresentations', () => {
   it.each(['.', '0..5'])('rejects the invalid alpha value %s', alpha => {
     expect(getColorPresentations(`rgba(255, 0, 0, ${alpha})`)).toBeNull()
   })

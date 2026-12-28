@@ -1,3 +1,4 @@
+import { fromAny } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { findCssVars } from '../../../../src/engine/strategies/css-vars'
 import {
@@ -27,7 +28,7 @@ vi.mock(import('../../../../src/engine/strategies/css-vars/sources'), () => ({
   loadCssVarSourceDeclarations: loadCssVarSourceDeclarationsMock,
 }))
 
-describe(findCssVars, () => {
+describe('findCssVars', () => {
   beforeEach(() => {
     loadCssVarSourceDeclarationsMock.mockReset()
     loadCssVarSourceDeclarationsMock.mockResolvedValue([])
@@ -42,6 +43,7 @@ describe(findCssVars, () => {
   ])('uses caller fallback for a guaranteed-invalid value: %s', async value => {
     const text = `:root { --other: initial; --x: ${value}; } .a { color: var(--x, red); }`
     const matches = await findCssVars(text)
+
     expect(matches.at(-1)).toStrictEqual({
       start: text.lastIndexOf('var(--x'),
       end: text.lastIndexOf('var(--x') + 'var(--x, red)'.length,
@@ -65,6 +67,7 @@ describe(findCssVars, () => {
     'calc(1px + var(--missing, 2px))',
   ])('does not use fallback for a valid non-color value: %s', async value => {
     const text = `:root { --x: ${value}; } .a { color: var(--x, red); }`
+
     await expect(findCssVars(text)).resolves.toStrictEqual([])
   })
 
@@ -72,6 +75,7 @@ describe(findCssVars, () => {
     const text =
       ':root { --x: initial; --alias: var(--x, red); } .a { color: var(--alias); background: rgb(var(--x, 255) 0 0); }'
     const matches = await findCssVars(text)
+
     expect(matches).toStrictEqual(
       expect.arrayContaining([
         {
@@ -101,10 +105,9 @@ describe(findCssVars, () => {
       declaration =>
         new Proxy(declaration, {
           get(target, key, receiver) {
-            if (key === 'name') {
-              nameReads++
-            }
-            return Reflect.get(target, key, receiver)
+            nameReads += Number(key === 'name')
+
+            return Reflect.get(target, key, receiver) as unknown
           },
         }),
     )
@@ -112,6 +115,7 @@ describe(findCssVars, () => {
       currentDeclarations,
       externalDeclarations: [],
     })
+
     expect(matches).toHaveLength(count)
     expect(nameReads).toBeLessThan(count * 5)
   })
@@ -122,6 +126,7 @@ describe(findCssVars, () => {
     const cancellation = setTimeout(() => {
       signal.isCancellationRequested = true
     }, 0)
+
     try {
       await expect(
         findCssVars(text, { languageId: 'css', signal }),
@@ -150,17 +155,17 @@ describe(findCssVars, () => {
         declaration =>
           new Proxy(declaration, {
             get(target, key, receiver) {
-              if (key === 'selectorContext') {
-                contextReads++
-              }
-              return Reflect.get(target, key, receiver)
+              contextReads += Number(key === 'selectorContext')
+
+              return Reflect.get(target, key, receiver) as unknown
             },
           }),
       )
       const matches = await resolveCssVarMatches(text, {
-        currentDeclarations: source === 'current' ? declarations : [],
-        externalDeclarations: source === 'external' ? declarations : [],
+        currentDeclarations: selectCurrentDeclarations(source, declarations),
+        externalDeclarations: selectExternalDeclarations(source, declarations),
       })
+
       expect(matches).toHaveLength(count)
       expect(matches.every(match => match.color === 'rgb(255, 0, 0)')).toBe(
         true,
@@ -219,6 +224,12 @@ describe(findCssVars, () => {
     })
 
     expect(result).toStrictEqual([])
+  })
+
+  it('stops at an unfinished selector comment without truncating quoted text', () => {
+    expect(
+      splitCssSelectorList('[title="/*"], a/*,*/ b, .last /* ignored, .next'),
+    ).toStrictEqual(['[title="/*"]', 'a b', '.last'])
   })
 
   it('splits selector lists without splitting inside strings, brackets, or parentheses', () => {
@@ -337,7 +348,10 @@ describe(findCssVars, () => {
 
     expect(declarations).toHaveLength(2)
     expect(
-      declarations.map(({ name, value }) => ({ name, value })),
+      declarations.map(({ name, value }) => ({
+        name,
+        value,
+      })),
     ).toStrictEqual([
       {
         name: '--icon',
@@ -450,19 +464,22 @@ describe(findCssVars, () => {
 
   it('collects many contextual usages with one structural source scan', () => {
     let sliceCalls = 0
+
     class InstrumentedCssText extends String {
       public override slice(start?: number, end?: number): string {
         sliceCalls++
+
         return super.slice(start, end)
       }
     }
+
     const source = Array.from(
       { length: 40 },
       (_, index) => `.rule-${index} { color: var(--color-${index}); }`,
     ).join('\n')
 
     expect(
-      findCssVarUsages(new InstrumentedCssText(source) as unknown as string),
+      findCssVarUsages(fromAny(new InstrumentedCssText(source))),
     ).toHaveLength(40)
     expect(sliceCalls).toBeLessThan(200)
   })
@@ -510,6 +527,7 @@ describe(findCssVars, () => {
       .cls { color: var(--my-color); }
     `
     const result = await findCssVars(text)
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
   })
@@ -520,6 +538,7 @@ describe(findCssVars, () => {
       .cls { color: var(--my-color); }
     `
     const result = await findCssVars(text)
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(0, 0, 255)')
   })
@@ -528,6 +547,7 @@ describe(findCssVars, () => {
     const text =
       ':root { --named-red: #ff0000; } .cls { color: var(--named-red); }'
     const result = await findCssVars(text)
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
     expect(text.slice(result[0].start, result[0].end)).toBe('var(--named-red)')
@@ -619,6 +639,7 @@ describe(findCssVars, () => {
       .cls { color: var(--named-red); }
     `
     const result = await findCssVars(text)
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
     expect(text.slice(result[0].start, result[0].end)).toBe('var(--named-red)')
@@ -633,6 +654,7 @@ describe(findCssVars, () => {
       .cls { color: var(--named-red); }
     `
     const result = await findCssVars(text)
+
     expect(
       result.some(
         match => text.slice(match.start, match.end) === 'var(--named-red)',
@@ -689,6 +711,7 @@ describe(findCssVars, () => {
     const relativeStart = text.indexOf('rgb(from')
     const aliasStart = text.indexOf('var(--derived)')
     const alphaStart = text.indexOf('alpha(from')
+
     expect(result).toStrictEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -711,6 +734,7 @@ describe(findCssVars, () => {
     const text =
       ':root { --brand: color(display-p3 1.2 0 0); } .x { color: color(from var(--brand) display-p3 calc(r / 2) g b); }'
     const result = await findCssVars(text)
+
     expect(
       result.find(match => match.start === text.indexOf('color(from'))?.color,
     ).toBe('rgb(168, 0, 0)')
@@ -901,6 +925,7 @@ describe(findCssVars, () => {
       const text = `:root { ${declarations} } .x { color: ${expression}; }`
       const start = text.indexOf(expression)
       const result = await findCssVars(text)
+
       expect(result.filter(match => match.start === start)).toStrictEqual([
         { start, end: start + expression.length, color },
       ])
@@ -962,6 +987,7 @@ describe(findCssVars, () => {
     ':root { --brand: currentColor; } .x { color: rgb(from var(--brand) r g b); }',
   ])('skips non-deterministic relative expressions: %s', async text => {
     const result = await findCssVars(text)
+
     expect(result.some(match => match.start === text.indexOf('rgb(from'))).toBe(
       false,
     )
@@ -971,6 +997,7 @@ describe(findCssVars, () => {
     const text =
       '.a { --brand: red; color: rgb(from var(--brand) r g b); } .b { --brand: blue; color: rgb(from var(--brand) r g b); }'
     const result = await findCssVars(text)
+
     expect(
       result
         .filter(match =>
@@ -987,6 +1014,7 @@ describe(findCssVars, () => {
     ).join(' ')
     const text = `:root { ${declarations} --v30: red; } .x { color: rgb(from var(--v0) r g b); }`
     const result = await findCssVars(text)
+
     expect(result.some(match => match.start === text.indexOf('rgb(from'))).toBe(
       false,
     )
@@ -998,6 +1026,7 @@ describe(findCssVars, () => {
       filePath: '/workspace/theme.css',
       trustedSelectors: [':root'],
     })
+
     loadCssVarSourceDeclarationsMock.mockResolvedValue(declarations)
     const text = '.x { color: rgb(from var(--brand) r g b / .5); }'
     const context = {
@@ -1007,6 +1036,7 @@ describe(findCssVars, () => {
       workspaceIsTrusted: true,
       cssVariablePaths: ['theme.css'],
     }
+
     await expect(findCssVars(text, context)).resolves.toContainEqual(
       expect.objectContaining({
         start: text.indexOf('rgb(from'),
@@ -1099,6 +1129,7 @@ describe(findCssVars, () => {
 
   it('returns empty when no variables are defined', async () => {
     const result = await findCssVars('color: #ff0000;')
+
     expect(result).toStrictEqual([])
   })
 
@@ -1110,11 +1141,13 @@ describe(findCssVars, () => {
       cssVariablePaths: ['/workspace/tokens.css'],
     }
     const declarations = ':root { --brand: HWB(0 0% 0%); }'
+
     await expect(findCssVars(declarations, context)).resolves.toStrictEqual([])
     expect(loadCssVarSourceDeclarationsMock).not.toHaveBeenCalled()
 
     const usage = 'var \n (--brand)'
     const text = `${declarations} .a { color: ${usage}; }`
+
     await expect(findCssVars(text, context)).resolves.toStrictEqual([
       {
         start: text.indexOf(usage),
@@ -1169,6 +1202,7 @@ describe(findCssVars, () => {
 
   it('resolves CSS variables from configured external declarations when enabled', async () => {
     const text = '.cls { color: var(--brand); }'
+
     loadCssVarSourceDeclarationsMock.mockResolvedValue(
       collectCssVarDeclarations(':root { --brand: #0ea5e9; }', {
         filePath: '/workspace/tokens.css',
@@ -1487,3 +1521,17 @@ describe(findCssVars, () => {
     expect(result).toStrictEqual([])
   })
 })
+
+function selectExternalDeclarations(
+  source: string,
+  declarations: CssVarDeclaration[],
+): readonly CssVarDeclaration[] {
+  return source === 'external' ? declarations : []
+}
+
+function selectCurrentDeclarations(
+  source: string,
+  declarations: CssVarDeclaration[],
+): readonly CssVarDeclaration[] {
+  return source === 'current' ? declarations : []
+}

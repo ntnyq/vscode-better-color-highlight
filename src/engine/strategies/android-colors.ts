@@ -3,8 +3,13 @@ import {
   parseResolvedColor,
   type RgbaColor,
 } from '../../shared/color/presentation'
+import { isNonEmptyString } from '../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../detection'
-import { convertCssColor, createCssColor } from './css-color/space'
+import {
+  androidComponents,
+  pickerValues,
+  resolveComposeColorSpace,
+} from './android-color-spaces'
 import {
   bindStaticArguments,
   formatNativeNumber,
@@ -47,6 +52,7 @@ export function findAndroidColors(
   ) {
     return []
   }
+
   return scanStaticCalls(text, ANDROID_CALL, {
     nestedBlockComments: context?.languageId !== 'java',
   }).flatMap(candidate => {
@@ -54,10 +60,13 @@ export function findAndroidColors(
       candidate.source,
       context?.languageId ?? 'kotlin',
     )
+
     if (!parsed) {
       return []
     }
+
     const { r, g, b, a } = parsed.color
+
     return [
       {
         start: candidate.start,
@@ -85,6 +94,7 @@ export function parseAndroidColor(
   const call = parseStaticCall(source, {
     nestedBlockComments: languageId === 'kotlin',
   })
+
   if (
     !call ||
     !/^(?:(?:androidx\.compose\.ui\.graphics|android\.graphics)\.)?Color(?:\.(?:hsl|hsv|rgb|argb|parseColor))?$/u.test(
@@ -94,204 +104,26 @@ export function parseAndroidColor(
   ) {
     return null
   }
-  const method = call.name.split('.').at(-1)
-  const isCompose = method === 'Color' || method === 'hsl' || method === 'hsv'
-  if (
-    (isCompose &&
-      (languageId !== 'kotlin' || call.name.startsWith('android.graphics.'))) ||
-    (!isCompose && call.name.startsWith('androidx.'))
-  ) {
+
+  const syntax = androidMethod(call, languageId)
+
+  if (!syntax) {
     return null
   }
-  if (!isCompose && call.args.some(arg => arg.name)) {
-    return null
-  }
+
+  const { method, isCompose } = syntax
 
   if (method === 'parseColor') {
     return parseAndroidHexCall(call, languageId)
   }
 
-  const isHue = method === 'hsl' || method === 'hsv'
-  let names = ['red', 'green', 'blue', 'alpha']
-  if (method === 'argb') {
-    names = ['alpha', 'red', 'green', 'blue']
-  }
-  if (isHue) {
-    names = [
-      'hue',
-      'saturation',
-      method === 'hsl' ? 'lightness' : 'value',
-      'alpha',
-    ]
-  }
-  if (isCompose) {
-    names.push('colorSpace')
-  }
-  const args = bindStaticArguments(call, names)
-  if (!args || (method === 'rgb' && args.has('alpha'))) {
+  const options = parseAndroidComponents(call, method, isCompose)
+
+  if (!options) {
     return null
   }
-  const required = method === 'argb' ? names : names.slice(0, 3)
-  if (required.some(name => !args.has(name))) {
-    return null
-  }
-  const spaceArg = args.get('colorSpace')
-  const space = spaceArg ? resolveComposeColorSpace(spaceArg.value) : 'srgb'
-  if (!space) {
-    return null
-  }
-  const numericArgs = new Map(
-    [...args].filter(([name]) => name !== 'colorSpace'),
-  )
-  const numbers = parseAndroidNumbers(numericArgs, isHue, Boolean(spaceArg))
-  if (!numbers) {
-    return null
-  }
-  const { isFloat, values } = numbers
-  const scale = isFloat ? 1 : 255
-  const alpha = (values.get('alpha') ?? scale) / scale
-  let color: RgbaColor
-  if (isHue) {
-    const hue = values.get('hue') ?? 0
-    const saturation = values.get('saturation') ?? 0
-    const third = values.get(names[2]) ?? 0
-    // HSV and HSL share hue but differ in the meaning of the third channel.
-    const lightness = method === 'hsv' ? third * (1 - saturation / 2) : third
-    let hslSaturation = saturation
-    if (method === 'hsv') {
-      hslSaturation =
-        lightness === 0 || lightness === 1
-          ? 0
-          : (third - lightness) / Math.min(lightness, 1 - lightness)
-    }
-    const nativeRgb = convertCssColor(
-      createCssColor('hsl', [hue, hslSaturation, lightness], alpha),
-      'srgb',
-    )
-    const rgb = convertCssColor(
-      createCssColor(space, nativeRgb.channels, alpha),
-      'srgb',
-    )
-    color = {
-      r: rgb.channels[0] * 255,
-      g: rgb.channels[1] * 255,
-      b: rgb.channels[2] * 255,
-      a: alpha,
-    }
-  } else {
-    const rgb = convertCssColor(
-      createCssColor(space, [
-        (values.get('red') ?? 0) / scale,
-        (values.get('green') ?? 0) / scale,
-        (values.get('blue') ?? 0) / scale,
-      ]),
-      'srgb',
-    ).channels
-    color = {
-      r: rgb[0] * 255,
-      g: rgb[1] * 255,
-      b: rgb[2] * 255,
-      a: alpha,
-    }
-  }
-  const appendAlpha = (nextAlpha: number) =>
-    !args.has('alpha') && nextAlpha < 1
-      ? `${call.args.some(arg => arg.name) ? 'alpha = ' : ''}${formatNativeNumber(isFloat ? nextAlpha : Math.round(nextAlpha * 255), isFloat ? 'f' : '')}`
-      : undefined
-  const alphaArg = args.get('alpha')
-  const formatAlpha = (nextAlpha: number) =>
-    nextAlpha === alpha
-      ? call.source
-      : rewriteAndroidArguments(
-          call,
-          alphaArg
-            ? new Map([
-                [alphaArg, formatNativeNumber(nextAlpha, alphaArg.value)],
-              ])
-            : new Map(),
-          languageId,
-          appendAlpha(nextAlpha),
-        )
-  const preview = spaceArg
-    ? parseResolvedColor(rgbString(color.r, color.g, color.b, color.a))
-    : null
-  return {
-    color,
-    formatAlpha: spaceArg ? formatAlpha : undefined,
-    format: next => {
-      // Compare the actual picker preview, including clipping/rounding. Only
-      // tolerate normalization round-trip noise, not a visible color change.
-      if (
-        preview &&
-        (['r', 'g', 'b'] as const).every(
-          channel =>
-            Math.abs(next[channel] - preview[channel]) <=
-            PICKER_CHANNEL_EPSILON,
-        )
-      ) {
-        return next.a === preview.a ? call.source : formatAlpha(next.a)
-      }
-      // Picker channels are sRGB; HSL/HSV must describe the original RGB space.
-      const nativeRgb = convertCssColor(
-        createCssColor('srgb', [next.r / 255, next.g / 255, next.b / 255]),
-        space,
-      ).channels.map(channel => Math.min(1, Math.max(0, channel)))
-      const nextValues: Record<string, number> = {
-        red: nativeRgb[0] * scale,
-        green: nativeRgb[1] * scale,
-        blue: nativeRgb[2] * scale,
-        alpha: next.a * scale,
-      }
-      if (isHue) {
-        const hsl = convertCssColor(
-          createCssColor('srgb', [nativeRgb[0], nativeRgb[1], nativeRgb[2]]),
-          'hsl',
-        ).channels
-        const value = Math.max(...nativeRgb)
-        nextValues.hue = hsl[0]
-        nextValues.saturation = hsl[1]
-        if (method === 'hsv') {
-          nextValues.saturation =
-            value === 0 ? 0 : 1 - Math.min(...nativeRgb) / value
-        }
-        nextValues.lightness = hsl[2]
-        nextValues.value = value
-      }
-      const replacements = new Map<StaticArgument, string>()
-      for (const [name, arg] of numericArgs) {
-        replacements.set(
-          arg,
-          formatNativeNumber(
-            isFloat ? nextValues[name] : Math.round(nextValues[name]),
-            arg.value,
-          ),
-        )
-      }
-      if (method === 'rgb' && next.a < 1) {
-        const alphaArgument = formatNativeNumber(
-          isFloat ? next.a : Math.round(next.a * scale),
-          call.args[0].value,
-        )
-        // Insert alpha before the original argument text so comments stay
-        // attached to their channels and existing numeric suffixes survive.
-        const replacement = rewriteStaticArguments(call, replacements).replace(
-          /\.rgb(?<opening>\s*\()/u,
-          `.argb$<opening>${alphaArgument}, `,
-        )
-        return parseStaticCall(replacement, {
-          nestedBlockComments: languageId === 'kotlin',
-        })
-          ? replacement
-          : null
-      }
-      return rewriteAndroidArguments(
-        call,
-        replacements,
-        languageId,
-        appendAlpha(next.a),
-      )
-    },
-  }
+
+  return createAndroidColor(call, languageId, options)
 }
 
 /**
@@ -304,6 +136,7 @@ function rewriteAndroidArguments(
   append?: string,
 ): string | null {
   const result = rewriteStaticArguments(call, values, append)
+
   return parseStaticCall(result, {
     nestedBlockComments: languageId === 'kotlin',
   })
@@ -322,52 +155,41 @@ function parseAndroidNumbers(
   const values = new Map<string, number>()
   const floatArguments = [...args.values()].map(arg => /[fF]$/u.test(arg.value))
   const isFloat = isHue || floatArguments.some(Boolean)
-  if (
-    (isFloat && !floatArguments.every(Boolean)) ||
-    (hasExplicitSpace && !isFloat)
-  ) {
+
+  if (invalidAndroidArguments(isFloat, floatArguments, hasExplicitSpace)) {
     return null
   }
+
   if (!isFloat && [...args.values()].some(arg => !/^\d+$/u.test(arg.value))) {
     return null
   }
+
   for (const [name, arg] of args) {
     const value = parseNativeNumber(arg.value)
-    let max = isFloat ? 1 : 255
-    if (isHue && name === 'hue') {
-      max = 360
-    }
+    const max = androidMaximum(name, isFloat, isHue)
+
     if (value === null || value < 0 || value > max) {
       return null
     }
+
     values.set(name, value)
   }
-  return { isFloat, values }
+
+  return {
+    isFloat,
+    values,
+  }
 }
 
-/**
- * Resolve a deliberately small, literal-only subset of Compose RGB spaces.
- */
-function resolveComposeColorSpace(
-  source: string,
-): 'srgb' | 'srgb-linear' | 'display-p3' | null {
-  const name = source.match(
-    /^(?:androidx\.compose\.ui\.graphics\.colorspace\.)?ColorSpaces\.(?<name>Srgb|LinearSrgb|DisplayP3)$/u,
-  )?.groups?.name
-  switch (name) {
-    case 'Srgb': {
-      return 'srgb'
-    }
-    case 'LinearSrgb': {
-      return 'srgb-linear'
-    }
-    case 'DisplayP3': {
-      return 'display-p3'
-    }
-    default: {
-      return null
-    }
-  }
+function invalidAndroidArguments(
+  isFloat: boolean,
+  floatArguments: boolean[],
+  hasExplicitSpace: boolean,
+) {
+  return (
+    (isFloat && !floatArguments.every(Boolean)) ||
+    (hasExplicitSpace && !isFloat)
+  )
 }
 
 /**
@@ -378,34 +200,277 @@ function parseAndroidHexCall(
   languageId: string,
 ): NativeColor | null {
   const arg = call.args[0]
+
   if (
     call.args.length !== 1 ||
     !/^"#[\da-f]{6}(?:[\da-f]{2})?"$/iu.test(arg.value)
   ) {
     return null
   }
+
   const value = hexARGBToRgb(arg.value.slice(1, -1))
+
   if (!value) {
     return null
   }
+
   return {
     color: { ...value, a: value.a ?? 1 },
-    format: color => {
+    format(color) {
       const channels = [color.r, color.g, color.b]
+
       if (color.a < 1 || arg.value.length === 11) {
         channels.unshift(color.a * 255)
       }
+
       let hex = channels
         .map(channel => Math.round(channel).toString(16).padStart(2, '0'))
         .join('')
+
       if (/[A-F]/u.test(arg.value) && !/[a-f]/u.test(arg.value)) {
         hex = hex.toUpperCase()
       }
+
       return rewriteAndroidArguments(
         call,
         new Map([[arg, `"#${hex}"`]]),
         languageId,
       )
     },
+  }
+}
+
+function androidParameters(method: string | undefined, isCompose: boolean) {
+  const isHue = method === 'hsl' || method === 'hsv'
+  let names = ['red', 'green', 'blue', 'alpha']
+
+  if (method === 'argb') {
+    names = ['alpha', 'red', 'green', 'blue']
+  }
+
+  if (isHue) {
+    names = [
+      'hue',
+      'saturation',
+      method === 'hsl' ? 'lightness' : 'value',
+      'alpha',
+    ]
+  }
+
+  if (isCompose) {
+    names.push('colorSpace')
+  }
+
+  return {
+    isHue,
+    names,
+  }
+}
+
+function androidMethod(call: StaticCall, languageId: string) {
+  const method = call.name.split('.').at(-1)
+  const isCompose = method === 'Color' || method === 'hsl' || method === 'hsv'
+
+  if (
+    (isCompose &&
+      (languageId !== 'kotlin' || call.name.startsWith('android.graphics.'))) ||
+    (!isCompose && call.name.startsWith('androidx.'))
+  ) {
+    return null
+  }
+
+  if (!isCompose && call.args.some(arg => isNonEmptyString(arg.name))) {
+    return null
+  }
+
+  return {
+    method,
+    isCompose,
+  }
+}
+
+function bindColorArguments(
+  call: StaticCall,
+  names: string[],
+  method: string | undefined,
+) {
+  const args = bindStaticArguments(call, names)
+
+  if (!args || (method === 'rgb' && args.has('alpha'))) {
+    return null
+  }
+
+  const required = method === 'argb' ? names : names.slice(0, 3)
+
+  if (required.some(name => !args.has(name))) {
+    return null
+  }
+
+  return args
+}
+
+function matchesPreview(next: RgbaColor, preview: RgbaColor) {
+  return (['r', 'g', 'b'] as const).every(
+    channel =>
+      Math.abs(next[channel] - preview[channel]) <= PICKER_CHANNEL_EPSILON,
+  )
+}
+
+function createAndroidColor(
+  call: StaticCall,
+  languageId: string,
+  options: NonNullable<ReturnType<typeof parseAndroidComponents>>,
+): NativeColor {
+  const { isFloat, spaceArg, color, space, scale, method, numericArgs } =
+    options
+  const { appendAlpha, formatAlpha, preview } = alphaFormatters(
+    call,
+    languageId,
+    options,
+  )
+
+  return {
+    color,
+    formatAlpha: spaceArg ? formatAlpha : undefined,
+    format(next) {
+      // Compare the actual picker preview, including clipping/rounding. Only
+      // tolerate normalization round-trip noise, not a visible color change.
+      if (preview && matchesPreview(next, preview)) {
+        return next.a === preview.a ? call.source : formatAlpha(next.a)
+      }
+
+      const nextValues = pickerValues(next, space, scale, method)
+      const replacements = new Map<StaticArgument, string>()
+
+      for (const [name, arg] of numericArgs) {
+        replacements.set(
+          arg,
+          formatNativeNumber(
+            isFloat ? nextValues[name] : Math.round(nextValues[name]),
+            arg.value,
+          ),
+        )
+      }
+
+      if (method === 'rgb' && next.a < 1) {
+        const alphaArgument = formatNativeNumber(
+          isFloat ? next.a : Math.round(next.a * scale),
+          call.args[0].value,
+        )
+        // Insert alpha before the original argument text so comments stay
+        // attached to their channels and existing numeric suffixes survive.
+        const replacement = rewriteStaticArguments(call, replacements).replace(
+          /\.rgb(?<opening>\s*\()/u,
+          `.argb$<opening>${alphaArgument}, `,
+        )
+
+        return parseStaticCall(replacement, {
+          nestedBlockComments: languageId === 'kotlin',
+        })
+          ? replacement
+          : null
+      }
+
+      return rewriteAndroidArguments(
+        call,
+        replacements,
+        languageId,
+        appendAlpha(next.a),
+      )
+    },
+  }
+}
+
+function parseAndroidComponents(
+  call: StaticCall,
+  method: string | undefined,
+  isCompose: boolean,
+) {
+  const { isHue, names } = androidParameters(method, isCompose)
+  const args = bindColorArguments(call, names, method)
+
+  if (!args) {
+    return null
+  }
+
+  const spaceArg = args.get('colorSpace')
+  const space = spaceArg ? resolveComposeColorSpace(spaceArg.value) : 'srgb'
+
+  if (!space) {
+    return null
+  }
+
+  const numericArgs = new Map(
+    [...args].filter(([name]) => name !== 'colorSpace'),
+  )
+  const numbers = parseAndroidNumbers(numericArgs, isHue, Boolean(spaceArg))
+
+  if (!numbers) {
+    return null
+  }
+
+  const { isFloat, values } = numbers
+  const scale = isFloat ? 1 : 255
+  const alpha = (values.get('alpha') ?? scale) / scale
+  const color = androidComponents(values, space, {
+    isHue,
+    method,
+    alpha,
+    scale,
+  })
+
+  return {
+    args,
+    isFloat,
+    alpha,
+    spaceArg,
+    color,
+    space,
+    scale,
+    method,
+    numericArgs,
+  }
+}
+
+function androidMaximum(name: string, isFloat: boolean, isHue: boolean) {
+  if (isHue && name === 'hue') {
+    return 360
+  }
+
+  return isFloat ? 1 : 255
+}
+
+function alphaFormatters(
+  call: StaticCall,
+  languageId: string,
+  options: NonNullable<ReturnType<typeof parseAndroidComponents>>,
+) {
+  const { args, isFloat, alpha, spaceArg, color } = options
+  const appendAlpha = (nextAlpha: number) =>
+    !args.has('alpha') && nextAlpha < 1
+      ? `${call.args.some(arg => isNonEmptyString(arg.name)) ? 'alpha = ' : ''}${formatNativeNumber(isFloat ? nextAlpha : Math.round(nextAlpha * 255), isFloat ? 'f' : '')}`
+      : undefined
+  const alphaArg = args.get('alpha')
+  const formatAlpha = (nextAlpha: number) =>
+    nextAlpha === alpha
+      ? call.source
+      : rewriteAndroidArguments(
+          call,
+          alphaArg
+            ? new Map([
+                [alphaArg, formatNativeNumber(nextAlpha, alphaArg.value)],
+              ])
+            : new Map(),
+          languageId,
+          appendAlpha(nextAlpha),
+        )
+  const preview = spaceArg
+    ? parseResolvedColor(rgbString(color.r, color.g, color.b, color.a))
+    : null
+
+  return {
+    appendAlpha,
+    formatAlpha,
+    preview,
   }
 }

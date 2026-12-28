@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findHslNoFunction } from '../../../src/engine/strategies/hsl-no-fn'
 
-describe(findHslNoFunction, () => {
+describe('findHslNoFunction', () => {
   it.each([
     'hypot(30, 40%, 50% )',
     'hsl(atan2(30 40% 50% ) 100% 50%)',
@@ -12,12 +12,14 @@ describe(findHslNoFunction, () => {
 
   it('finds bare HSL triplets with commas', () => {
     const result = findHslNoFunction('color: 0, 100%, 50%;')
+
     expect(result).toHaveLength(1)
   })
 
   it('recovers genuine bare colors after invalid or unclosed math', () => {
     const prefix = 'hypot(30, 40%, 50% ); sqrt((30 40% 50% ; color: '
     const source = `${prefix}0 100% 50%;`
+
     expect(findHslNoFunction(source)).toStrictEqual([
       {
         start: prefix.length,
@@ -30,11 +32,13 @@ describe(findHslNoFunction, () => {
 
   it('finds bare HSL triplets with spaces', () => {
     const result = findHslNoFunction('color: 0 100% 50%;')
+
     expect(result).toHaveLength(1)
   })
 
   it('rejects invalid percentage values', () => {
     const result = findHslNoFunction('color: 0, 150%, 50%;')
+
     expect(result).toHaveLength(0)
   })
 
@@ -45,6 +49,7 @@ describe(findHslNoFunction, () => {
 
   it('converts signed, case-insensitive angle units at the end of a line', () => {
     const source = '-.5TURN 100% 50%'
+
     expect(findHslNoFunction(`${source}\nnext`)).toStrictEqual([
       {
         start: 0,

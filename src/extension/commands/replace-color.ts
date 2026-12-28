@@ -15,9 +15,11 @@ export async function replaceColorValue(
   value: unknown,
 ) {
   const payload = getReplaceColorPayload(value)
+
   if (!payload) {
     return
   }
+
   if (payload.sourceKind || isDartColorSource(payload.originalText)) {
     return
   }

@@ -1,3 +1,5 @@
+import { isNonEmptyString, isCancelled } from '../../../shared/guards'
+import { visitInOrder } from '../../../shared/sequential'
 import {
   extnameWorkspacePath,
   findWorkspaceFiles,
@@ -9,7 +11,9 @@ import {
   statWorkspaceFile,
   workspacePathIsDirectory,
 } from '../../../shared/workspace/file-system'
+import { exceedsReadBudget } from '../../../shared/workspace/read-budget'
 import type { WorkspaceReadBudget } from '../../../shared/workspace/read-budget'
+import type { WorkspaceFileStat } from '../../../shared/workspace/types'
 import type { CancellationSignal } from '../../detection'
 import type { CssVarDeclaration } from './parser'
 import { collectCssVarDeclarations } from './parser'
@@ -116,30 +120,37 @@ export async function loadCssVarSourceDeclarations(
   options: LoadCssVarSourceDeclarationsOptions,
 ): Promise<CssVarDeclaration[]> {
   const declarations: CssVarDeclaration[] = []
-  if (options.signal?.isCancellationRequested) {
+
+  if (isCancelled(options.signal)) {
     return declarations
   }
+
   const filePaths = await collectCssVarSourceFilePaths(options)
-  if (options.signal?.isCancellationRequested) {
+
+  if (isCancelled(options.signal)) {
     return declarations
   }
+
   let sourceOrderOffset = 0
 
-  for (const filePath of filePaths) {
-    if (options.signal?.isCancellationRequested) {
-      break
+  await visitInOrder(filePaths, async filePath => {
+    if (isCancelled(options.signal)) {
+      return 'stop' as const
     }
+
     const text = await readCachedCssVarSourceFile(
       filePath,
       options.debug,
       options.workspaceReadBudget,
       options.signal,
     )
-    if (options.signal?.isCancellationRequested) {
-      break
+
+    if (isCancelled(options.signal)) {
+      return 'stop' as const
     }
+
     if (text === null) {
-      continue
+      return undefined
     }
 
     const fileDeclarations = collectCssVarDeclarations(text, {
@@ -148,13 +159,17 @@ export async function loadCssVarSourceDeclarations(
       sourceOrderOffset,
       trustedSelectors: options.trustedSelectors,
     })
+
     for (const declaration of fileDeclarations) {
       declarations.push(declaration)
     }
-    sourceOrderOffset += fileDeclarations.length
-  }
 
-  return options.signal?.isCancellationRequested ? [] : declarations
+    sourceOrderOffset += fileDeclarations.length
+
+    return undefined
+  })
+
+  return isCancelled(options.signal) ? [] : declarations
 }
 
 /**
@@ -169,23 +184,27 @@ async function collectCssVarSourceFilePaths(
   const filePaths: string[] = []
   const seen = new Set<string>()
 
-  for (const sourcePath of options.paths) {
-    if (options.signal?.isCancellationRequested) {
-      break
+  await visitInOrder(options.paths, async sourcePath => {
+    if (isCancelled(options.signal)) {
+      return 'stop' as const
     }
+
     if (filePaths.length >= MAX_CSS_VAR_SOURCE_FILES) {
-      break
+      return 'stop' as const
     }
 
     const candidates = await expandCssVarSourcePath(
       options.filePath,
       sourcePath,
-      options.debug,
-      options.workspaceReadBudget,
-      options.signal,
+      {
+        debug: options.debug,
+        workspaceReadBudget: options.workspaceReadBudget,
+        signal: options.signal,
+      },
     )
-    if (options.signal?.isCancellationRequested) {
-      break
+
+    if (isCancelled(options.signal)) {
+      return 'stop' as const
     }
 
     for (const candidate of candidates) {
@@ -193,6 +212,7 @@ async function collectCssVarSourceFilePaths(
         debugLog(options.debug, 'Skipped CSS variable source files after limit')
         break
       }
+
       if (!isCssLikeSourcePath(candidate) || seen.has(candidate)) {
         continue
       }
@@ -200,7 +220,9 @@ async function collectCssVarSourceFilePaths(
       seen.add(candidate)
       filePaths.push(candidate)
     }
-  }
+
+    return undefined
+  })
 
   return filePaths
 }
@@ -231,20 +253,28 @@ function resolveCssVarSourcePath(filePath: string, sourcePath: string): string {
 async function expandCssVarSourcePath(
   baseFilePath: string,
   sourcePath: string,
-  debug?: (message: string) => void,
-  workspaceReadBudget?: WorkspaceReadBudget,
-  signal?: CancellationSignal,
+  {
+    debug,
+    workspaceReadBudget,
+    signal,
+  }: {
+    debug?: (message: string) => void
+    workspaceReadBudget?: WorkspaceReadBudget
+    signal?: CancellationSignal
+  } = {},
 ): Promise<string[]> {
-  if (signal?.isCancellationRequested) {
+  if (isCancelled(signal)) {
     return []
   }
+
   if (isWorkspaceGlob(sourcePath)) {
     try {
       const matches = await findWorkspaceFiles(
         resolveWorkspaceGlob(sourcePath, baseFilePath),
         MAX_CSS_VAR_SOURCE_FILES,
       )
-      return signal?.isCancellationRequested ? [] : matches
+
+      return isCancelled(signal) ? [] : matches
     } catch {
       return skipPath(sourcePath, debug)
     }
@@ -252,14 +282,16 @@ async function expandCssVarSourcePath(
 
   const filePath = resolveCssVarSourcePath(baseFilePath, sourcePath)
 
-  if (workspaceReadBudget && !workspaceReadBudget.tryClaim(filePath)) {
+  if (exceedsReadBudget(workspaceReadBudget, filePath)) {
     return skipPath(filePath, debug)
   }
 
   const isDirectory = await workspacePathIsDirectory(filePath)
-  if (signal?.isCancellationRequested) {
+
+  if (isCancelled(signal)) {
     return []
   }
+
   if (isDirectory) {
     return collectDirectoryCssVarSourceFilePaths(filePath, debug, signal)
   }
@@ -280,9 +312,10 @@ async function collectDirectoryCssVarSourceFilePaths(
   debug?: (message: string) => void,
   signal?: CancellationSignal,
 ): Promise<string[]> {
-  if (signal?.isCancellationRequested) {
+  if (isCancelled(signal)) {
     return []
   }
+
   try {
     const matches = await findWorkspaceFiles(
       {
@@ -291,7 +324,8 @@ async function collectDirectoryCssVarSourceFilePaths(
       },
       MAX_CSS_VAR_SOURCE_FILES,
     )
-    return signal?.isCancellationRequested ? [] : matches
+
+    return isCancelled(signal) ? [] : matches
   } catch {
     return skipPath(dirPath, debug)
   }
@@ -312,45 +346,48 @@ async function readCachedCssVarSourceFile(
   workspaceReadBudget?: WorkspaceReadBudget,
   signal?: CancellationSignal,
 ): Promise<string | null> {
-  if (signal?.isCancellationRequested) {
+  if (isCancelled(signal)) {
     return null
   }
-  if (workspaceReadBudget && !workspaceReadBudget.tryClaim(filePath)) {
+
+  if (exceedsReadBudget(workspaceReadBudget, filePath)) {
     debugLog(
       debug,
       `Skipped CSS variable source file after budget: ${filePath}`,
     )
+
     return null
   }
 
   try {
     const stats = await statWorkspaceFile(filePath)
-    if (signal?.isCancellationRequested) {
+
+    if (isCancelled(signal)) {
       return null
     }
+
     if (stats.size > MAX_CSS_VAR_SOURCE_FILE_SIZE) {
       debugLog(debug, `Skipped large CSS variable source file: ${filePath}`)
+
       return null
     }
 
     const cached = cssVarSourceTextCache.get(filePath)
-    if (
-      cached &&
-      cached.documentSession === stats.documentSession &&
-      cached.documentVersion === stats.documentVersion &&
-      cached.mtimeMs === stats.mtimeMs &&
-      cached.size === stats.size
-    ) {
+
+    if (cached && matchesCssVersion(cached, stats)) {
       return cached.text
     }
 
-    if (signal?.isCancellationRequested) {
+    if (isCancelled(signal)) {
       return null
     }
+
     const text = await readWorkspaceFile(filePath)
-    if (signal?.isCancellationRequested) {
+
+    if (isCancelled(signal)) {
       return null
     }
+
     cssVarSourceTextCache.set(filePath, {
       documentSession: stats.documentSession,
       documentVersion: stats.documentVersion,
@@ -363,20 +400,34 @@ async function readCachedCssVarSourceFile(
     return text
   } catch {
     debugLog(debug, `Skipped unreadable CSS variable source file: ${filePath}`)
+
     return null
   }
+}
+
+function matchesCssVersion(
+  cached: CssVarSourceCacheEntry,
+  stats: WorkspaceFileStat,
+) {
+  return (
+    cached.documentSession === stats.documentSession &&
+    cached.documentVersion === stats.documentVersion &&
+    cached.mtimeMs === stats.mtimeMs &&
+    cached.size === stats.size
+  )
 }
 
 /**
  * Keep the CSS variable source text cache under its size limit.
  */
-function pruneCssVarSourceTextCache(): void {
+function pruneCssVarSourceTextCache() {
   if (cssVarSourceTextCache.size <= MAX_CSS_VAR_SOURCE_CACHE_SIZE) {
     return
   }
 
   const oldestKey = cssVarSourceTextCache.keys().next().value
-  if (oldestKey) {
+
+  if (isNonEmptyString(oldestKey)) {
     cssVarSourceTextCache.delete(oldestKey)
   }
 }
@@ -405,6 +456,7 @@ function skipPath(
   debug?: (message: string) => void,
 ): string[] {
   debugLog(debug, `Skipped CSS variable source path: ${filePath}`)
+
   return []
 }
 

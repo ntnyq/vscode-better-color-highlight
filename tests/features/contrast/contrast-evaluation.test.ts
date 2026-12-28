@@ -14,10 +14,16 @@ function grayForRatio(ratio: number): RgbaColor {
   const srgb =
     linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055
   const channel = srgb * 255
-  return { r: channel, g: channel, b: channel, a: 1 }
+
+  return {
+    r: channel,
+    g: channel,
+    b: channel,
+    a: 1,
+  }
 }
 
-describe(evaluateColorContrast, () => {
+describe('evaluateColorContrast', () => {
   it('returns 21:1 for black and white', () => {
     expect(evaluateColorContrast(black, white)).toStrictEqual({
       aaaLargeText: true,
@@ -109,7 +115,7 @@ describe(evaluateColorContrast, () => {
       aaLargeText: true,
       aaNormalText: false,
       kind: 'determinate',
-      ratio: expect.closeTo(4.499, 12),
+      ratio: expect.closeTo(4.499, 12) as unknown,
     })
   })
 

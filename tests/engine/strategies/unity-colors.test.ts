@@ -3,6 +3,7 @@ import {
   findUnityColors,
   parseUnityColor,
 } from '../../../src/engine/strategies/unity-colors'
+import { requireValue } from '../../require-value'
 
 describe('unity static colors', () => {
   it.each([
@@ -106,6 +107,7 @@ describe('unity static colors', () => {
     'resolves constructors after the non-identifier boundary %j',
     prefix => {
       const source = 'new UnityEngine.Color(1, 0, 0)'
+
       expect(findUnityColors(prefix + source)).toStrictEqual([
         {
           start: prefix.length,
@@ -130,6 +132,7 @@ describe('unity static colors', () => {
     const first = 'new UnityEngine.Color(1, 0, 0)'
     const second = 'new global::UnityEngine.Color32(0, 255, 0, 255)'
     const text = `// 🎨 ${first}\nvar example = "${second}";`
+
     expect(
       findUnityColors(text).map(({ start, end }) => [start, end]),
     ).toStrictEqual([
@@ -141,8 +144,10 @@ describe('unity static colors', () => {
   it('bounds scanning and resumes after an unfinished call', () => {
     const oversized = `new UnityEngine.Color(1, ${' '.repeat(4096)}0, 0)`
     const valid = 'new UnityEngine.Color(0, 1, 0)'
+
     expect(findUnityColors(oversized)).toStrictEqual([])
     const text = `new UnityEngine.Color(\n${valid}`
+
     expect(findUnityColors(text)).toMatchObject([
       { start: text.indexOf(valid) },
     ])
@@ -151,6 +156,7 @@ describe('unity static colors', () => {
   it('recovers valid inner and later constructors after unsupported nested calls', () => {
     const valid = 'new UnityEngine.Color(0, 1, 0)'
     const text = `new UnityEngine.Color(GetChannel(${valid}), 0, 0);\n${valid}`
+
     expect(
       findUnityColors(text).map(({ start, end }) => [start, end]),
     ).toStrictEqual([
@@ -162,6 +168,7 @@ describe('unity static colors', () => {
   it('recovers after many unfinished constructors', () => {
     const valid = 'new UnityEngine.Color32(0, 255, 0, 255)'
     const malformed = 'new UnityEngine.Color('.repeat(10_000)
+
     expect(findUnityColors(malformed)).toStrictEqual([])
     expect(findUnityColors(malformed + valid)).toMatchObject([
       { start: malformed.length, end: malformed.length + valid.length },
@@ -170,6 +177,7 @@ describe('unity static colors', () => {
 
   it('keeps parentheses inside argument comments when scanning flat calls', () => {
     const source = 'new UnityEngine.Color(1, /* GetChannel( */ 0, // (\n0)'
+
     expect(findUnityColors(source)).toMatchObject([
       { start: 0, end: source.length, color: 'rgb(255, 0, 0)' },
     ])
@@ -178,6 +186,7 @@ describe('unity static colors', () => {
   it('preserves names, comments, whitespace, and suffixes while editing', () => {
     const source =
       'new global::UnityEngine.Color (\n b: 0F, /* blue */ r : 1f,\n g: 0, a: 1F\n)'
+
     expect(
       parseUnityColor(source)?.format({ r: 0, g: 127.5, b: 255, a: 0.5 }),
     ).toBe(
@@ -188,6 +197,7 @@ describe('unity static colors', () => {
   it('adds valid float alpha before an existing line comment', () => {
     const source = 'new UnityEngine.Color(1, 0, 0 // blue\n)'
     const parsed = parseUnityColor(source)
+
     expect(parsed?.format({ ...parsed.color, a: 0.75 })).toBe(
       'new UnityEngine.Color(1, 0, 0, 0.75f // blue\n)',
     )
@@ -196,6 +206,7 @@ describe('unity static colors', () => {
   it('appends named alpha after reordered RGB arguments', () => {
     const source = 'new UnityEngine.Color(b: 0, r: 1, g: 0)'
     const parsed = parseUnityColor(source)
+
     expect(parsed?.format({ ...parsed.color, a: 0.5 })).toBe(
       'new UnityEngine.Color(b: 0, r: 1, g: 0, a: 0.5f)',
     )
@@ -204,6 +215,7 @@ describe('unity static colors', () => {
   it('retains high precision RGB literal spelling during alpha-only edits', () => {
     const source = 'new UnityEngine.Color(+0.123456789F, 5e-1f, 0.0_0f, 1)'
     const parsed = parseUnityColor(source)
+
     expect(parsed?.format({ ...parsed.color, a: 0.5 })).toBe(
       'new UnityEngine.Color(+0.123456789F, 5e-1f, 0.0_0f, 0.5f)',
     )
@@ -212,6 +224,7 @@ describe('unity static colors', () => {
   it('inherits the existing float suffix when inserting alpha', () => {
     const source = 'new global::UnityEngine.Color(b: 0F, r: 1F, g: 0F)'
     const parsed = parseUnityColor(source)
+
     expect(parsed?.format({ ...parsed.color, a: 0.5 })).toBe(
       'new global::UnityEngine.Color(b: 0F, r: 1F, g: 0F, a: 0.5F)',
     )
@@ -225,14 +238,16 @@ describe('unity static colors', () => {
     'new UnityEngine.Color32(255, 0, 0, 255)',
     'new UnityEngine.Color32(a: 255, b: 0, g: 0, r: 255)',
   ])('round-trips picker edits for %s', source => {
-    const replacement =
+    const replacement = requireValue(
       parseUnityColor(source)?.format({
         r: 64,
         g: 128,
         b: 192,
         a: 128 / 255,
-      }) ?? ''
+      }),
+    )
     const roundTrip = parseUnityColor(replacement)?.color
+
     expect(roundTrip?.r).toBeCloseTo(64, 2)
     expect(roundTrip?.g).toBeCloseTo(128, 2)
     expect(roundTrip?.b).toBeCloseTo(192, 2)
@@ -242,6 +257,7 @@ describe('unity static colors', () => {
   it('rounds byte channels and retains unchanged integer spelling', () => {
     const source = 'new UnityEngine.Color32(+255, 0_0, 0, 255)'
     const parsed = parseUnityColor(source)
+
     expect(parsed?.format({ ...parsed.color, a: 0.5 })).toBe(
       'new UnityEngine.Color32(+255, 0_0, 0, 128)',
     )

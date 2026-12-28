@@ -1,5 +1,6 @@
 import { isString } from '@ntnyq/utils'
 import type { TextDocument } from 'vscode'
+import { isNonEmptyString } from '../guards'
 import type {
   WorkspaceDirectoryEntry,
   WorkspaceFileStat,
@@ -72,9 +73,14 @@ export function resolveWorkspaceGlob(
   baseFilePath?: string,
 ): WorkspaceFindFilesPattern {
   const path = value.replaceAll('\\', '/')
+
   if (!isAbsoluteWorkspacePath(path) && baseFilePath !== undefined) {
-    return { basePath: dirnameWorkspacePath(baseFilePath), pattern: path }
+    return {
+      basePath: dirnameWorkspacePath(baseFilePath),
+      pattern: path,
+    }
   }
+
   const globIndex = path.search(GLOB_CHARACTER_REGEX)
   const slash = path.lastIndexOf(
     '/',
@@ -82,6 +88,7 @@ export function resolveWorkspaceGlob(
   )
   const parts = parseWorkspacePath(path.slice(0, slash + 1))
   const root = getWorkspacePathRoot(parts)
+
   return {
     basePath: formatWorkspacePath(
       parts,
@@ -133,8 +140,10 @@ function parseWorkspacePath(value: string): WorkspacePathParts {
   const uri = WINDOWS_DRIVE_PATH_REGEX.test(value)
     ? undefined
     : URI_PATH_REGEX.exec(value)?.groups
+
   if (!uri) {
     const path = value.replaceAll('\\', '/')
+
     return {
       prefix: '',
       path: normalizeWorkspacePath(path, getLocalPathRoot(path)),
@@ -185,6 +194,7 @@ function normalizeWorkspacePath(path: string, root = '/'): string {
   if (root !== '/' && path === root.slice(0, -1)) {
     return root
   }
+
   const prefix = path.startsWith(root) ? root : ''
   const segments: string[] = []
 
@@ -197,6 +207,7 @@ function normalizeWorkspacePath(path: string, root = '/'): string {
       segments.pop()
       continue
     }
+
     segments.push(segment)
   }
 
@@ -211,6 +222,7 @@ function normalizeWorkspacePath(path: string, root = '/'): string {
  */
 function getLocalPathRoot(path: string): string {
   const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$))/iu.exec(path)?.[0] ?? '/'
+
   return root.endsWith('/') ? root : `${root}/`
 }
 
@@ -224,13 +236,17 @@ function getWorkspacePathRoot(parts: WorkspacePathParts): string {
   if (!parts.isUri) {
     return getLocalPathRoot(parts.path)
   }
+
   if (/^file:(?:\/\/)?$/iu.test(parts.prefix)) {
     return /^\/[a-z]:\//iu.exec(parts.path)?.[0] ?? '/'
   }
+
   if (/^file:\/\//iu.test(parts.prefix)) {
     const share = /^\/[^/]+/u.exec(parts.path)?.[0]
-    return share ? `${share}/` : '/'
+
+    return isNonEmptyString(share) ? `${share}/` : '/'
   }
+
   return '/'
 }
 
@@ -249,17 +265,21 @@ export function getWorkspacePathIdentity(value: string): string {
       const url = new URL(value)
       const authority = url.hostname ? `//${url.hostname}` : ''
       let path = decodeURIComponent(url.pathname)
+
       if (/^\/[a-z]:\//iu.test(path)) {
         path = path.slice(1)
       }
+
       return normalizeLocalWorkspacePath(`${authority}${path}`)
     } catch {
       return value
     }
   }
+
   if (isAbsoluteWorkspacePath(value) && !isUriString(value)) {
     return normalizeLocalWorkspacePath(value)
   }
+
   return value
 }
 
@@ -269,6 +289,7 @@ export function getWorkspacePathIdentity(value: string): string {
 function normalizeLocalWorkspacePath(value: string): string {
   const normalized = value.replaceAll('\\', '/')
   const root = getLocalPathRoot(normalized)
+
   return normalizeWorkspacePath(normalized, root).replace(/^[a-z]:/iu, drive =>
     drive.toLowerCase(),
   )
@@ -390,6 +411,7 @@ export async function workspacePathExists(filePath: string): Promise<boolean> {
 
   try {
     await workspace.fs.stat(await toUri(filePath))
+
     return true
   } catch {
     return false
@@ -408,6 +430,7 @@ export async function readWorkspaceFile(filePath: string): Promise<string> {
   const document = workspace.textDocuments.find(
     candidate => candidate.uri.toString() === uri.toString(),
   )
+
   if (document) {
     return document.getText()
   }
@@ -430,6 +453,7 @@ export async function workspacePathIsDirectory(
 
   try {
     const stat = await workspace.fs.stat(await toUri(filePath))
+
     return stat.type === FileType.Directory
   } catch {
     return false
@@ -468,14 +492,26 @@ export async function readWorkspaceDirectory(
 ): Promise<WorkspaceDirectoryEntry[]> {
   const { FileType, workspace } = await import('vscode')
   const entries = await workspace.fs.readDirectory(await toUri(filePath))
+
   return entries.map(([name, type]) => {
     if (type === FileType.File) {
-      return { name, kind: 'file' }
+      return {
+        name,
+        kind: 'file',
+      }
     }
+
     if (type === FileType.Directory) {
-      return { name, kind: 'directory' }
+      return {
+        name,
+        kind: 'directory',
+      }
     }
-    return { name, kind: 'unknown' }
+
+    return {
+      name,
+      kind: 'unknown',
+    }
   })
 }
 
@@ -496,6 +532,7 @@ export async function statWorkspaceFile(
   )
   const documentText = document?.getText()
   let documentSession = document && documentSessions.get(document)
+
   if (document && documentSession === undefined) {
     documentSession = ++nextDocumentSession
     documentSessions.set(document, documentSession)

@@ -21,6 +21,7 @@ let documentTextRef: TestRef<string>
 let visibleEditorsRef: TestRef<unknown[]>
 let configSnapshot: Record<string, unknown>
 let strategyList: ColorDetector[]
+let contentChanges: Vscode.TextDocumentContentChangeEvent[]
 
 const getterWatchers = new Set<() => void>()
 
@@ -113,6 +114,10 @@ let changeFocus: (focused: boolean) => void
 const abc = { red: 170 / 255, green: 187 / 255, blue: 204 / 255, alpha: 1 }
 const executeColors = vi.fn<() => unknown>()
 
+const endOfLine = vi.hoisted(() => ({
+  LF: 1,
+  CRLF: 2,
+}))
 const overviewRulerLane = vi.hoisted(() => ({
   Center: 2,
 }))
@@ -148,6 +153,7 @@ vi.mock(import('vscode'), () =>
       }
     },
     OverviewRulerLane: overviewRulerLane,
+    EndOfLine: endOfLine,
     Range: class Range {
       public readonly start: Vscode.Position
 
@@ -203,7 +209,10 @@ vi.mock(import('vscode'), () =>
           const [editor] = visibleEditorsRef.value
 
           if (isPlainObject(editor) && 'document' in editor) {
-            listener({ document: editor.document, contentChanges: [{}] })
+            listener({
+              document: editor.document,
+              contentChanges,
+            })
           }
         })
 
@@ -303,6 +312,7 @@ function createEditor() {
  * Reset highlight mocks, watchers, configuration, and detector state.
  */
 function setupTest() {
+  contentChanges = [fromPartial({ range: { isSingleLine: false }, text: '' })]
   vi.clearAllMocks()
   vi.resetModules()
   executeColors.mockImplementation(() =>
@@ -410,6 +420,32 @@ async function setupDotEditor() {
     refresh,
     useColorHighlight,
   }
+}
+
+async function setupOverview(groupSize: number) {
+  const fixture = await setupDotEditor()
+
+  configSnapshot.markRuler = true
+  configSnapshot.enableColorPicker = false
+  documentTextRef.value =
+    `${' #abc\n'.repeat(groupSize)}${' #def\n'.repeat(groupSize)}`.repeat(
+      128 / groupSize,
+    )
+  fixture.doc.positionAt = offset => ({
+    line: Math.floor(offset / 6),
+    character: offset % 6,
+  })
+  asyncStrategy.mockResolvedValue(
+    Array.from({ length: 256 }, (_, index) => ({
+      start: index * 6 + 1,
+      end: index * 6 + 5,
+      color: ['rgb(170, 187, 204)', 'rgb(221, 238, 255)'][
+        Math.floor(index / groupSize) % 2
+      ],
+    })),
+  )
+
+  return fixture
 }
 
 describe('shared document scans', () => {
@@ -714,6 +750,306 @@ describe('shared document scans', () => {
     visibleEditorsRef.value = []
   })
 
+  it('merges adjacent rows per color across small groups without filling gaps', async () => {
+    const { split, useColorHighlight } = await setupOverview(2)
+
+    useColorHighlight()
+    await flushPromises()
+
+    for (const paint of [setDecorations, split.setDecorations]) {
+      expect(paint).toHaveBeenCalledTimes(4)
+
+      for (const group of [0, 1]) {
+        expect(paint.mock.calls[group * 2][1]).toHaveLength(128)
+        expect(paint.mock.calls[group * 2 + 1][1]).toStrictEqual(
+          Array.from({ length: 64 }, (_, index): unknown =>
+            expect.objectContaining({
+              start: { line: index * 4 + group * 2, character: 1 },
+              end: { line: index * 4 + group * 2 + 1, character: 5 },
+            }),
+          ),
+        )
+      }
+    }
+
+    expect(createTextEditorDecorationType).toHaveBeenNthCalledWith(2, {
+      overviewRulerColor: 'rgb(170, 187, 204)',
+      overviewRulerLane: 2,
+    })
+    expect(createTextEditorDecorationType).toHaveBeenNthCalledWith(4, {
+      overviewRulerColor: 'rgb(221, 238, 255)',
+      overviewRulerLane: 2,
+    })
+    visibleEditorsRef.value = []
+  })
+
+  it.each([
+    ['dot-before', '\n', 1],
+    ['dot-after', '\r\n', 2],
+  ] as const)(
+    'compacts mixed runs and preserves native coverage for %s in both splits',
+    async (marker, newline, eol) => {
+      const { doc, split, useColorHighlight } = await setupDotEditor()
+      const stride = 4 + newline.length
+      const lines = Array.from(
+        { length: 256 },
+        (_, index) =>
+          Math.floor(index / 8) * 13 + [0, 2, 4, 6, 8, 9, 10, 11][index % 8],
+      )
+
+      configSnapshot.markerType = marker
+      configSnapshot.markRuler = true
+      Object.assign(doc, { eol })
+      const text = Array.from({ length: 416 }, () => '    ')
+
+      for (const line of lines) {
+        text[line] = '#abc'
+      }
+
+      documentTextRef.value = text.join(newline)
+      doc.positionAt = offset => ({
+        line: Math.floor(offset / stride),
+        character: offset % stride,
+      })
+      doc.offsetAt = position => position.line * stride + position.character
+      asyncStrategy.mockResolvedValue(
+        lines.map(line => ({
+          start: line * stride,
+          end: line * stride + 4,
+          color: 'rgb(170, 187, 204)',
+        })),
+      )
+      executeColors.mockResolvedValue(
+        [0, 9].map(line => ({
+          color: abc,
+          range: {
+            start: doc.positionAt(line * stride),
+            end: doc.positionAt(line * stride + 4),
+          },
+        })),
+      )
+      useColorHighlight()
+      await flushPromises()
+
+      for (const paint of [setDecorations, split.setDecorations]) {
+        expect(paint).toHaveBeenCalledTimes(3)
+        const [plain, combined, ruler] = paint.mock.calls.map(call => call[1])
+
+        expect(plain).toHaveLength(127)
+        expect(combined).toHaveLength(127)
+        expect(ruler).toHaveLength(33)
+        expect(ruler[1]).toMatchObject({
+          start: { line: 8, character: 0 },
+          end: { line: 11, character: 4 },
+        })
+        expect([...plain, ...combined]).toStrictEqual(
+          expect.arrayContaining(
+            lines
+              .filter(line => ![0, 9].includes(line))
+              .map((line): unknown =>
+                expect.objectContaining({
+                  start: { line, character: 0 },
+                  end: { line, character: 4 },
+                }),
+              ),
+          ),
+        )
+      }
+
+      visibleEditorsRef.value = []
+    },
+  )
+
+  it('does not span potentially wrapped gaps in a mixed color group', async () => {
+    const { doc, split, useColorHighlight } = await setupDotEditor()
+    const stride = 1000
+    const text = `#abc${' '.repeat(stride - 5)}\n`
+
+    configSnapshot.markRuler = true
+    configSnapshot.enableColorPicker = false
+    documentTextRef.value = text.repeat(416)
+    doc.positionAt = offset => ({
+      line: Math.floor(offset / stride),
+      character: offset % stride,
+    })
+    asyncStrategy.mockResolvedValue(
+      Array.from({ length: 256 }, (_, i) => {
+        const line = Math.floor(i / 8) * 13 + [0, 2, 4, 6, 8, 9, 10, 11][i % 8]
+
+        return {
+          start: line * stride,
+          end: line * stride + 4,
+          color: 'rgb(170, 187, 204)',
+        }
+      }),
+    )
+    useColorHighlight()
+    await flushPromises()
+    expect(setDecorations).toHaveBeenCalledTimes(1)
+    expect(split.setDecorations).toHaveBeenCalledTimes(1)
+    expect(setDecorations.mock.calls[0][1]).toHaveLength(256)
+    visibleEditorsRef.value = []
+  })
+
+  it('skips position conversion across splits after equal replacements beyond the marks', async () => {
+    const { doc, split, useColorHighlight } = await setupOverview(1)
+    const positionAt = vi.spyOn(doc, 'positionAt')
+    const lastColor = documentTextRef.value.slice(0, -1)
+    const rangeOffset = lastColor.length + 2
+
+    documentTextRef.value = `${lastColor}   `
+    contentChanges = [
+      fromPartial({
+        range: { isSingleLine: true, start: { line: 255 }, end: { line: 255 } },
+        rangeOffset,
+        rangeLength: 1,
+        text: 'x',
+      }),
+    ]
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      expect(positionAt).toHaveBeenCalledTimes(512)
+      positionAt.mockClear()
+      doc.version++
+      documentTextRef.value = `${documentTextRef.value.slice(0, -1)}x`
+      await vi.advanceTimersByTimeAsync(120)
+      expect(asyncStrategy).toHaveBeenCalledTimes(2)
+      expect(positionAt).not.toHaveBeenCalled()
+      expect(setDecorations).toHaveBeenCalledTimes(2)
+      expect(split.setDecorations).toHaveBeenCalledTimes(2)
+
+      // An adjacent replacement may move the end of the last decoration.
+      contentChanges = [
+        { ...contentChanges[0], rangeOffset: lastColor.length, text: '.' },
+      ]
+      doc.version++
+      documentTextRef.value = `${lastColor}. x`
+      await vi.advanceTimersByTimeAsync(120)
+      expect(positionAt).toHaveBeenCalledTimes(512)
+      expect(setDecorations).toHaveBeenCalledTimes(3)
+      expect(split.setDecorations).toHaveBeenCalledTimes(3)
+      const added = { ...split, setDecorations: vi.fn<typeof setDecorations>() }
+
+      visibleEditorsRef.value = [split, added]
+      await flushPromises()
+      expect(added.setDecorations).toHaveBeenCalledTimes(2)
+      expect(split.setDecorations).toHaveBeenCalledTimes(3)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it('reuses alternating ruler ranges across splits after a burst outside the first color', async () => {
+    const { doc, split, useColorHighlight } = await setupDotEditor()
+    const palette = Array.from({ length: 128 }, (_, i) => `rgb(${i}, 0, 0)`)
+
+    configSnapshot.markRuler = true
+    const text = Array.from(
+      { length: 10_000 },
+      (_, i) => `#${(i % 128).toString(16).padStart(2, '0')}0000    \n`,
+    ).join('')
+
+    documentTextRef.value = text
+    doc.positionAt = offset => ({
+      line: Math.floor(offset / 12),
+      character: offset % 12,
+    })
+    const positionAt = vi.spyOn(doc, 'positionAt')
+
+    asyncStrategy.mockResolvedValue(
+      Array.from({ length: 10_000 }, (_, i) => ({
+        start: i * 12,
+        end: i * 12 + 7,
+        color: palette[i % 128],
+      })),
+    )
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      const initial = setDecorations.mock.calls.length
+
+      expect(initial).toBeGreaterThanOrEqual(128)
+      expect(split.setDecorations).toHaveBeenCalledTimes(initial)
+      positionAt.mockClear()
+      asyncStrategy.mockClear()
+
+      for (let i = 0; i < 40; i++) {
+        const digit = String(i % 10)
+
+        contentChanges = [
+          fromPartial({
+            range: { isSingleLine: true, start: { line: 0 }, end: { line: 0 } },
+            rangeOffset: 10,
+            rangeLength: 1,
+            text: digit,
+          }),
+        ]
+        doc.version++
+        documentTextRef.value = text.slice(0, 10) + digit + text.slice(11)
+        await vi.advanceTimersByTimeAsync(10)
+      }
+
+      await vi.advanceTimersByTimeAsync(150)
+      expect(asyncStrategy).toHaveBeenCalledTimes(1)
+      // Only the native provider converts the two endpoints of each match.
+      expect(positionAt).toHaveBeenCalledTimes(20_000)
+      expect(setDecorations).toHaveBeenCalledTimes(initial)
+      expect(split.setDecorations).toHaveBeenCalledTimes(initial)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
+  it('repaints only touched alternating colors and initializes splits added during debounce', async () => {
+    const { doc, split, useColorHighlight } = await setupOverview(1)
+
+    contentChanges = [
+      fromPartial({
+        range: { isSingleLine: true, start: { line: 0 }, end: { line: 0 } },
+        text: 'x',
+      }),
+    ]
+    vi.useFakeTimers()
+
+    try {
+      useColorHighlight()
+      await flushPromises()
+      expect(setDecorations).toHaveBeenCalledTimes(2)
+
+      for (let index = 0; index < 40; index++) {
+        doc.version++
+        documentTextRef.value = `${doc.version % 10}${documentTextRef.value.slice(1)}`
+      }
+
+      expect(setDecorations).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(120)
+      expect(setDecorations).toHaveBeenCalledTimes(3)
+      expect(split.setDecorations).toHaveBeenCalledTimes(3)
+      expect(setDecorations.mock.calls[2][0]).toBe(
+        setDecorations.mock.calls[0][0],
+      )
+      const added = { ...split, setDecorations: vi.fn<typeof setDecorations>() }
+
+      doc.version++
+      documentTextRef.value = `${doc.version % 10}${documentTextRef.value.slice(1)}`
+      visibleEditorsRef.value = [split, added]
+      await vi.advanceTimersByTimeAsync(120)
+      expect(added.setDecorations).toHaveBeenCalledTimes(2)
+      expect(added.setDecorations.mock.calls[0][1]).toHaveLength(128)
+      expect(added.setDecorations.mock.calls[1][1]).toHaveLength(128)
+    } finally {
+      visibleEditorsRef.value = []
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps sparse overview marks on the inline type without clearing it on edits', async () => {
     const { doc, useColorHighlight } = await setupDotEditor()
 
@@ -749,6 +1085,74 @@ describe('shared document scans', () => {
       visibleEditorsRef.value = []
       vi.useRealTimers()
     }
+  })
+
+  it('shares types and range conversion across splits until the last editor closes', async () => {
+    const { doc, split, useColorHighlight } = await setupDotEditor()
+    const positionAt = vi.spyOn(doc, 'positionAt')
+    const first = { dispose: vi.fn<DisposeFn>() }
+    const second = { dispose: vi.fn<DisposeFn>() }
+
+    configSnapshot.enableColorPicker = false
+    createTextEditorDecorationType
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(second)
+    documentTextRef.value = '#abc #def #abc'
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+      { start: 5, end: 9, color: 'rgb(221, 238, 255)' },
+      { start: 10, end: 14, color: 'rgb(170, 187, 204)' },
+    ])
+    useColorHighlight()
+    await flushPromises()
+
+    expect(positionAt).toHaveBeenCalledTimes(6)
+    expect(createTextEditorDecorationType).toHaveBeenCalledTimes(2)
+    expect(setDecorations.mock.calls).toStrictEqual(
+      split.setDecorations.mock.calls,
+    )
+    expect(setDecorations.mock.calls[0]?.[1]).toBe(
+      split.setDecorations.mock.calls[0]?.[1],
+    )
+    visibleEditorsRef.value = [split]
+    expect(first.dispose).not.toHaveBeenCalled()
+    expect(second.dispose).not.toHaveBeenCalled()
+
+    const replacement = {
+      ...split,
+      setDecorations: vi.fn<typeof setDecorations>(),
+    }
+
+    visibleEditorsRef.value = [split, replacement]
+    expect(replacement.setDecorations.mock.calls).toStrictEqual(
+      split.setDecorations.mock.calls,
+    )
+    expect(split.setDecorations).toHaveBeenCalledTimes(2)
+    expect(createTextEditorDecorationType).toHaveBeenCalledTimes(2)
+    visibleEditorsRef.value = []
+    expect(first.dispose).toHaveBeenCalledOnce()
+    expect(second.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('clears every split before releasing the shared type when highlighting is disabled', async () => {
+    const { split, useColorHighlight } = await setupDotEditor()
+    const type = { dispose: vi.fn<DisposeFn>() }
+
+    configSnapshot.enableColorPicker = false
+    createTextEditorDecorationType.mockReturnValueOnce(type)
+    asyncStrategy.mockResolvedValue([
+      { start: 0, end: 4, color: 'rgb(170, 187, 204)' },
+    ])
+    useColorHighlight()
+    await flushPromises()
+    configSnapshot.enable = false
+    triggerGetterWatchers()
+    await flushPromises()
+    expect(setDecorations).toHaveBeenLastCalledWith(type, [])
+    expect(split.setDecorations).toHaveBeenLastCalledWith(type, [])
+    expect(type.dispose).toHaveBeenCalledOnce()
+    visibleEditorsRef.value = []
+    expect(type.dispose).toHaveBeenCalledOnce()
   })
 
   it('refreshes native swatches when settings change the results without an edit', async () => {

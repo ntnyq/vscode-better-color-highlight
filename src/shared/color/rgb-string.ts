@@ -12,12 +12,23 @@ export function parseRgbString(color: string): {
   const match = color.match(
     /rgba?\(\s*(?<red>\d+)\s*,\s*(?<green>\d+)\s*,\s*(?<blue>\d+)/u,
   )
+
   if (!match) {
-    return { r: 0, g: 0, b: 0 }
+    return {
+      r: 0,
+      g: 0,
+      b: 0,
+    }
   }
+
   const { blue, green, red } = match.groups ?? {}
+
   if (!red || !green || !blue) {
-    return { r: 0, g: 0, b: 0 }
+    return {
+      r: 0,
+      g: 0,
+      b: 0,
+    }
   }
 
   return {
@@ -35,5 +46,6 @@ export function parseRgbString(color: string): {
  */
 export function toOpaqueRgbString(color: string): string {
   const { b, g, r } = parseRgbString(color)
+
   return `rgb(${r}, ${g}, ${b})`
 }

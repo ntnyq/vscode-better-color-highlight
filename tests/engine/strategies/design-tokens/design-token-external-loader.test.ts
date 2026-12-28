@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
 
 interface FileState {
   documentVersion?: number
@@ -11,9 +10,11 @@ interface FileState {
 const files = new Map<string, FileState>()
 const readFileMock = vi.fn<(filePath: string) => Promise<string>>(filePath => {
   const file = files.get(filePath)
+
   if (!file) {
     throw new Error(`Missing file: ${filePath}`)
   }
+
   return Promise.resolve(file.text)
 })
 const statFileMock = vi.fn<
@@ -24,20 +25,21 @@ const statFileMock = vi.fn<
   }>
 >(filePath => {
   const file = files.get(filePath)
+
   if (!file) {
     throw new Error(`Missing file: ${filePath}`)
   }
+
   return Promise.resolve(file)
 })
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      readWorkspaceFile: readFileMock,
-      statWorkspaceFile: statFileMock,
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+  async importActual => ({
+    ...(await importActual()),
+    readWorkspaceFile: readFileMock,
+    statWorkspaceFile: statFileMock,
+  }),
 )
 
 describe('external design token references', () => {
@@ -46,7 +48,7 @@ describe('external design token references', () => {
     const { findJsonDesignTokens } = await importJsonStrategy()
     const text = createJsonReference('./palette.yaml#/brand/$value')
 
-    const disabled = await findJsonDesignTokens(text, {
+    const disabled = findJsonDesignTokens(text, {
       languageId: 'json',
       filePath: '/workspace/root.json',
       resolveDesignTokensAcrossFiles: false,
@@ -70,6 +72,7 @@ describe('external design token references', () => {
       mtimeMs: number
       size: number
     }>()
+
     statFileMock.mockReturnValueOnce(deferred.promise)
     let cancelled = false
     const { findJsonDesignTokens } = await importJsonStrategy()
@@ -152,8 +155,10 @@ describe('external design token references', () => {
   it('bounds every resolution run to 64 sequential unique dependency reads', async () => {
     resetFiles()
     const references: Record<string, unknown> = {}
+
     for (let index = 0; index < 80; index++) {
       const path = `/workspace/palette-${index}.json`
+
       setFile(
         path,
         JSON.stringify({
@@ -168,13 +173,16 @@ describe('external design token references', () => {
         $ref: `./palette-${index}.json#/brand/$value`,
       }
     }
+
     let activeStats = 0
     let maximumActiveStats = 0
+
     statFileMock.mockImplementation(async filePath => {
       activeStats++
       maximumActiveStats = Math.max(maximumActiveStats, activeStats)
       await Promise.resolve()
       activeStats--
+
       return files.get(filePath)!
     })
     const { findJsonDesignTokens } = await importJsonStrategy()
@@ -191,9 +199,11 @@ describe('external design token references', () => {
 
   it('canonicalizes and evicts the 256-entry external document cache', async () => {
     resetFiles()
+
     for (let index = 0; index <= 256; index++) {
       setFile(`/workspace/cache-${index}.json`, '{}')
     }
+
     files.set(
       'file:///workspace/cache-0.json',
       files.get('/workspace/cache-0.json')!,
@@ -208,6 +218,7 @@ describe('external design token references', () => {
     for (let index = 1; index <= 256; index++) {
       await loadDesignTokenDocument(`/workspace/cache-${index}.json`)
     }
+
     await loadDesignTokenDocument('/workspace/cache-0.json')
 
     expect(readFileMock).toHaveBeenCalledTimes(258)
@@ -233,6 +244,7 @@ describe('external design token references', () => {
       createJsonReference('./middle.yaml#/$value'),
       trustedContext('json', '/workspace/root.json'),
     )
+
     expect(chained).toMatchObject([{ color: 'rgb(0, 255, 0)' }])
 
     resetFiles()
@@ -242,6 +254,7 @@ describe('external design token references', () => {
       createJsonReference('./a.yaml#/$value'),
       trustedContext('json', '/workspace/root.json'),
     )
+
     expect(cyclic).toStrictEqual([])
   })
 
@@ -300,6 +313,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
   it('caches by open-document version as well as file metadata', async () => {
     resetFiles()
     const dependencyPath = '/workspace/palette.json'
+
     setFile(
       dependencyPath,
       JSON.stringify({
@@ -320,6 +334,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
     expect(readFileMock).toHaveBeenCalledTimes(1)
 
     const file = files.get(dependencyPath)!
+
     setFile(
       dependencyPath,
       file.text.replace('[1,0,0]', '[0,1,0]'),
@@ -333,6 +348,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
 
   it('isolates the third unique file without resolving partial aliases', async () => {
     resetFiles()
+
     for (const [name, components] of [
       ['one', [1, 0, 0]],
       ['two', [0, 1, 0]],
@@ -348,6 +364,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
         }),
       )
     }
+
     const { findJsonDesignTokens } = await importJsonStrategy()
     const text = JSON.stringify({
       one: { $type: 'color', $ref: './one.json#/brand/$value' },
@@ -377,6 +394,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
   it('claims external documents before metadata and content reads', async () => {
     resetFiles()
     const dependencyPath = '/workspace/palette.json'
+
     setFile(
       dependencyPath,
       JSON.stringify({
@@ -390,6 +408,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
     const text = createJsonReference('./palette.json#/brand/$value')
 
     const exhaustedBudget = createTestBudget(1)
+
     exhaustedBudget.tryClaim('/workspace/already-claimed.json')
     await expect(
       findJsonDesignTokens(text, {
@@ -401,6 +420,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
     expect(readFileMock).not.toHaveBeenCalled()
 
     const repeatedBudget = createTestBudget(1)
+
     repeatedBudget.tryClaim(dependencyPath)
     await expect(
       findJsonDesignTokens(text, {
@@ -449,7 +469,7 @@ async function importYamlStrategy() {
 /**
  * Reset loaded modules, in-memory token files, and filesystem mock history.
  */
-function resetFiles(): void {
+function resetFiles() {
   vi.resetModules()
   files.clear()
   readFileMock.mockClear()
@@ -464,7 +484,7 @@ function setFile(
   text: string,
   explicitSize?: number,
   documentVersion?: number,
-): void {
+) {
   files.set(filePath, {
     documentVersion,
     mtimeMs: 1,
@@ -478,15 +498,19 @@ function setFile(
  */
 function createTestBudget(maximum: number) {
   const claimed = new Set<string>()
+
   return {
     tryClaim(identity: string) {
       if (claimed.has(identity)) {
         return true
       }
+
       if (claimed.size >= maximum) {
         return false
       }
+
       claimed.add(identity)
+
       return true
     },
   }

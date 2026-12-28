@@ -6,7 +6,7 @@ const dartSourceMetadata = {
   sourceKind: 'dart',
 } as const
 
-describe(findDartColors, () => {
+describe('findDartColors', () => {
   it('declares source-specific editing metadata for Dart constructors', () => {
     expect(findDartColors('Color(0xffff0000)')).toMatchObject([
       { editMode: 'source', sourceKind: 'dart' },

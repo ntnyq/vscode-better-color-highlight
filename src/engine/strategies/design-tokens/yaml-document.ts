@@ -1,5 +1,6 @@
-import { isMap, isScalar, parseDocument } from 'yaml'
+import { isNode, isMap, isScalar, parseDocument } from 'yaml'
 import type { Node, Pair, YAMLMap } from 'yaml'
+import { isNonEmptyString } from '../../../shared/guards'
 import type {
   DesignTokenEntry,
   DesignTokenRange,
@@ -20,12 +21,20 @@ export function parseYamlDesignTokenDocument(
       prettyErrors: false,
       strict: true,
     })
+
     if (document.errors.length > 0 || !isMap(document.contents)) {
       return null
     }
 
     const tokens: DesignTokenEntry[] = []
-    walkMap(document.contents, [], undefined, undefined, tokens, text)
+
+    walkMap(document.contents, {
+      path: [],
+      inheritedType: undefined,
+      definitionRange: undefined,
+      tokens,
+      text,
+    })
 
     return {
       root: document.toJS({ maxAliasCount: 100 }),
@@ -41,12 +50,20 @@ export function parseYamlDesignTokenDocument(
  */
 function walkMap(
   node: YAMLMap,
-  path: readonly string[],
-  inheritedType: string | undefined,
-  definitionRange: DesignTokenRange | undefined,
-  tokens: DesignTokenEntry[],
-  text: string,
-): void {
+  {
+    path,
+    inheritedType,
+    definitionRange,
+    tokens,
+    text,
+  }: {
+    path: readonly string[]
+    inheritedType: string | undefined
+    definitionRange: DesignTokenRange | undefined
+    tokens: DesignTokenEntry[]
+    text: string
+  },
+) {
   const explicitType = getStringProperty(node, '$type')
   const effectiveType = explicitType ?? inheritedType
   const valueNode = getPropertyValueNode(node, '$value')
@@ -57,36 +74,33 @@ function walkMap(
       definitionRange,
       path,
       range: getTokenRange(valueNode, referenceNode, text),
-      reference:
-        referenceNode && isScalar(referenceNode)
-          ? getStringValue(referenceNode.value)
-          : undefined,
+      reference: readReference(referenceNode),
       type: effectiveType,
       value: valueNode?.toJSON(),
     })
+
     return
   }
 
   for (const pair of node.items) {
     const key = getPairKey(pair)
-    if (
-      !key ||
-      key === '$type' ||
-      (key.startsWith('$') && key !== '$root') ||
-      !isMap(pair.value)
-    ) {
+
+    if (!isTokenKey(key) || !isNode(pair.key) || !isMap(pair.value)) {
       continue
     }
 
-    walkMap(
-      pair.value,
-      key === '$root' ? path : [...path, key],
-      effectiveType,
-      getNodeContentRange(pair.key as Node, text),
+    walkMap(pair.value, {
+      path: key === '$root' ? path : [...path, key],
+      inheritedType: effectiveType,
+      definitionRange: getNodeContentRange(pair.key, text),
       tokens,
       text,
-    )
+    })
   }
+}
+
+function isTokenKey(key: string | undefined): key is string {
+  return (isNonEmptyString(key) && !key.startsWith('$')) || key === '$root'
 }
 
 /**
@@ -102,11 +116,15 @@ function getTokenRange(
   }
 
   if (!valueNode) {
-    return { start: 0, end: 0 }
+    return {
+      start: 0,
+      end: 0,
+    }
   }
 
   if (isMap(valueNode)) {
     const componentsNode = getPropertyValueNode(valueNode, 'components')
+
     if (componentsNode) {
       return getNodeContentRange(componentsNode, text)
     }
@@ -123,6 +141,7 @@ function getNodeContentRange(node: Node, text: string): DesignTokenRange {
   const first = text[start]
   const quoted = isScalar(node) && (first === '"' || first === "'")
   let end = valueEnd - (quoted ? 1 : 0)
+
   if (!quoted) {
     while (end > start && /\s/u.test(text[end - 1] ?? '')) {
       end--
@@ -140,6 +159,7 @@ function getNodeContentRange(node: Node, text: string): DesignTokenRange {
  */
 function getStringProperty(node: YAMLMap, key: string): string | undefined {
   const valueNode = getPropertyValueNode(node, key)
+
   return valueNode && isScalar(valueNode)
     ? getStringValue(valueNode.value)
     : undefined
@@ -152,10 +172,9 @@ function getPropertyValueNode(
   node: YAMLMap,
   key: string,
 ): Node | null | undefined {
-  return node.items.find(pair => getPairKey(pair) === key)?.value as
-    | Node
-    | null
-    | undefined
+  const value = node.items.find(pair => getPairKey(pair) === key)?.value
+
+  return isNode(value) || value === null ? value : undefined
 }
 
 /**
@@ -170,4 +189,8 @@ function getPairKey(pair: Pair): string | undefined {
  */
 function getStringValue(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
+}
+
+function readReference(node: Node | null | undefined) {
+  return node && isScalar(node) ? getStringValue(node.value) : undefined
 }

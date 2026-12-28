@@ -17,6 +17,7 @@ import {
 } from '../../shared/color/presentation'
 import { createColorSwatch } from '../../shared/color/swatch'
 import { readObjectConfigValue } from '../../shared/config-value'
+import { isNonEmptyString, isCancelled } from '../../shared/guards'
 import { actionIcons } from './action-icons'
 import { createReferenceLocator, formatReferenceChain } from './reference-chain'
 
@@ -233,6 +234,7 @@ export async function getColorHover(
   if (!options.config.enableHover) {
     return null
   }
+
   return await getColorAtOffset(options, true)
 }
 
@@ -248,21 +250,9 @@ export async function getColorAtOffset(
   options: ColorHoverOptions,
   includeReferences = false,
 ): Promise<ColorHover | null> {
-  const {
-    cancellationToken,
-    config,
-    detectors,
-    filePath,
-    languageId,
-    matchCache,
-    matchCacheKey,
-    onDetectorError,
-    offset,
-    text,
-    workspaceIsTrusted,
-  } = options
+  const { cancellationToken, config, languageId, offset, text } = options
 
-  if (cancellationToken?.isCancellationRequested) {
+  if (isCancelled(cancellationToken)) {
     return null
   }
 
@@ -278,7 +268,32 @@ export async function getColorAtOffset(
     return null
   }
 
-  const context: StrategyContext = {
+  const matches = await getHoverMatches(options, includeReferences)
+
+  if (isCancelled(cancellationToken)) {
+    return null
+  }
+
+  const match = findMatchAtOffset(matches, offset)
+
+  return match ? createColorHover(match, options) : null
+}
+
+/** Build the detector context only when a scan is needed. */
+function createHoverContext(
+  options: ColorHoverOptions,
+  includeReferences: boolean,
+): StrategyContext {
+  const {
+    cancellationToken,
+    config,
+    filePath,
+    languageId,
+    text,
+    workspaceIsTrusted,
+  } = options
+
+  return {
     locateReference: includeReferences
       ? createReferenceLocator(filePath, text)
       : undefined,
@@ -299,36 +314,61 @@ export async function getColorAtOffset(
     useARGB: config.useARGB,
     workspaceIsTrusted,
   }
+}
 
-  let detectorFailed = false
-  const cachedMatches =
-    matchCache && matchCacheKey ? matchCache.get(matchCacheKey) : undefined
-  const matches =
-    cachedMatches ??
-    (await runColorDetectors({
-      context,
-      detectors,
-      onDetectorError: message => {
-        detectorFailed = true
-        onDetectorError?.(message)
-      },
-      text,
-    }))
-  if (cancellationToken?.isCancellationRequested) {
-    return null
+/** Only cache complete scans. Concurrent requests can be cancelled independently. */
+async function getHoverMatches(
+  options: ColorHoverOptions,
+  includeReferences: boolean,
+) {
+  const {
+    cancellationToken,
+    detectors,
+    matchCache,
+    matchCacheKey,
+    onDetectorError,
+    text,
+  } = options
+  const cached = isNonEmptyString(matchCacheKey)
+    ? matchCache?.get(matchCacheKey)
+    : undefined
+
+  if (cached) {
+    return cached
   }
-  if (!cachedMatches && !detectorFailed && matchCache && matchCacheKey) {
+
+  const status = { detectorFailed: false }
+  const matches = await runColorDetectors({
+    context: createHoverContext(options, includeReferences),
+    detectors,
+    onDetectorError(message) {
+      status.detectorFailed = true
+      onDetectorError?.(message)
+    },
+    text,
+  })
+
+  if (
+    matchCache &&
+    isNonEmptyString(matchCacheKey) &&
+    !status.detectorFailed &&
+    !isCancelled(cancellationToken)
+  ) {
     cacheCompletedMatches(matchCache, matchCacheKey, matches)
   }
 
-  const match = findMatchAtOffset(matches, offset)
-  if (!match) {
-    return null
-  }
+  return matches
+}
 
+/** Preserve source-specific presentation and edit permissions for the selected match. */
+function createColorHover(
+  match: ColorMatch,
+  { config, filePath, text }: ColorHoverOptions,
+): ColorHover | null {
   const presentations = getColorPresentations(match.color, {
     useARGB: config.useARGB || isArgbSourceKind(match.sourceKind),
   })
+
   if (!presentations) {
     return null
   }
@@ -355,17 +395,20 @@ function cacheCompletedMatches(
   matchCache: ColorHoverMatchCache,
   matchCacheKey: string,
   matches: ColorMatch[],
-): void {
+) {
   while (
     !matchCache.has(matchCacheKey) &&
     matchCache.size >= MAX_COLOR_HOVER_MATCH_CACHE_SIZE
   ) {
     const oldestKey = matchCache.keys().next().value
+
     if (oldestKey === undefined) {
       break
     }
+
     matchCache.delete(oldestKey)
   }
+
   matchCache.set(matchCacheKey, matches)
 }
 
@@ -393,9 +436,9 @@ export function buildColorHoverMarkdown(
   }
 
   const lines = [
-    swatch === null
-      ? '**Color Highlight**'
-      : `![Color preview ${presentations.hex} at ${presentations.alpha} opacity](${swatch})`,
+    swatch !== null
+      ? `![Color preview ${presentations.hex} at ${presentations.alpha} opacity](${swatch})`
+      : '**Color Highlight**',
     table.join('\n'),
   ]
 

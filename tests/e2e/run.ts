@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import process from 'node:process'
 import { runTests } from '@vscode/test-electron'
 
+const version = process.env.VSCODE_VERSION ?? ''
 const rootDir = resolve(import.meta.dirname, '../..')
 const temporaryDir = await mkdtemp(resolve(tmpdir(), 'bch-e2e-'))
 
@@ -13,7 +14,7 @@ const playground = resolve(temporaryDir, 'playground')
 try {
   await cp(resolve(rootDir, 'playground'), playground, { recursive: true })
   await runTests({
-    version: process.env.VSCODE_VERSION || 'stable',
+    version: version || 'stable',
     extensionDevelopmentPath: [
       rootDir,
       resolve(rootDir, 'tests/fixtures/native-languages'),

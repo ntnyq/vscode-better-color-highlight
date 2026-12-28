@@ -11,7 +11,7 @@ const COLOR_NAVIGATION_SELECTORS = [{ language: '*' }]
 /**
  * Register contextual color-variable definition navigation.
  */
-export function useColorNavigation(): void {
+export function useColorNavigation() {
   const disposable = languages.registerDefinitionProvider(
     COLOR_NAVIGATION_SELECTORS,
     { provideDefinition: provideColorDefinition },

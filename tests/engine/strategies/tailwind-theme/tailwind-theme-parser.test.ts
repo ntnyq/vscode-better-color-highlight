@@ -1,3 +1,4 @@
+import { fromAny } from '@total-typescript/shoehorn'
 import { describe, expect, it } from 'vitest'
 import { parseTailwindThemeSource } from '../../../../src/engine/strategies/tailwind-theme/parser'
 
@@ -6,36 +7,38 @@ import { parseTailwindThemeSource } from '../../../../src/engine/strategies/tail
  */
 function rangeOf(text: string, value: string, occurrence = 0) {
   let start = -1
+
   for (let index = 0; index <= occurrence; index++) {
     start = text.indexOf(value, start + 1)
   }
-  return { start, end: start + value.length }
+
+  return {
+    start,
+    end: start + value.length,
+  }
 }
 
-describe(parseTailwindThemeSource, () => {
+describe('parseTailwindThemeSource', () => {
   it.each(['<a x ', '<style></style '])(
     'reads an unterminated markup suffix only a bounded number of times: %s',
     prefix => {
-      const source =
-        prefix === '<a x '
-          ? `${'<a x '.repeat(400)}<style `
-          : `<style>${'</style '.repeat(400)}`
+      const source = createMarkup(prefix)
       let characterReads = 0
+
       class MarkupText extends String {}
+
       const instrumented = new Proxy(new MarkupText(source), {
         get(target, key) {
-          if (typeof key === 'string' && /^\d+$/u.test(key)) {
-            characterReads++
-          }
-          const value = Reflect.get(target, key)
-          return typeof value === 'function' ? value.bind(target) : value
+          characterReads = countIndexedRead(key, characterReads)
+
+          const value: unknown = Reflect.get(target, key)
+
+          return bindStringMember(value, target)
         },
       })
+
       // The wrapper instruments string indexing without a wall-clock threshold.
-      parseTailwindThemeSource(
-        instrumented as unknown as string,
-        '/workspace/App.vue',
-      )
+      parseTailwindThemeSource(fromAny(instrumented), '/workspace/App.vue')
       expect(characterReads).toBeLessThan(source.length * 20)
     },
   )
@@ -43,6 +46,7 @@ describe(parseTailwindThemeSource, () => {
   it('preserves completed styles before an unterminated trailing tag', () => {
     const text = `<style>@theme { --color-brand: red; }</style>${'<a x '.repeat(1000)}`
     const parsed = parseTailwindThemeSource(text, '/workspace/App.vue')
+
     expect(parsed.themeDeclarations).toHaveLength(1)
     expect(parsed.themeDeclarations[0].value).toBe('red')
   })
@@ -53,6 +57,7 @@ describe(parseTailwindThemeSource, () => {
     `<a x="${'<style '.repeat(20_000)}`,
   ])('stops scanning an unterminated markup suffix %#', text => {
     const parsed = parseTailwindThemeSource(text, '/workspace/App.vue')
+
     expect(parsed.themeDeclarations).toStrictEqual([])
     expect(parsed.customProperties).toStrictEqual([])
     expect(parsed.hasV4Signal).toBe(false)
@@ -266,6 +271,7 @@ describe(parseTailwindThemeSource, () => {
       text + suffix,
       '/workspace/index.html',
     )
+
     expect(parsed.hasV4Signal).toBe(true)
     expect(parsed.themeDeclarations).toHaveLength(1)
     expect(parsed.themeDeclarations[0].valueRange).toStrictEqual(
@@ -316,7 +322,10 @@ describe(parseTailwindThemeSource, () => {
     const parsed = parseTailwindThemeSource(text)
 
     expect(
-      parsed.directives.map(({ kind, specifier }) => ({ kind, specifier })),
+      parsed.directives.map(({ kind, specifier }) => ({
+        kind,
+        specifier,
+      })),
     ).toStrictEqual([
       { kind: 'import', specifier: 'tailwindcss' },
       { kind: 'import', specifier: './tokens.css' },
@@ -357,6 +366,7 @@ describe(parseTailwindThemeSource, () => {
       rangeOf(text, 'url', 1),
       rangeOf(text, 'url', 3),
     ])
+
     for (const directive of parsed.directives) {
       expect(
         text.slice(
@@ -379,3 +389,21 @@ describe(parseTailwindThemeSource, () => {
     ).toBe(true)
   })
 })
+
+function bindStringMember(value: unknown, target: object): unknown {
+  return typeof value === 'function' ? (value.bind(target) as unknown) : value
+}
+
+function countIndexedRead(key: string | symbol, characterReads: number) {
+  if (typeof key === 'string' && /^\d+$/u.test(key)) {
+    return characterReads + 1
+  }
+
+  return characterReads
+}
+
+function createMarkup(prefix: string) {
+  return prefix === '<a x '
+    ? `${'<a x '.repeat(400)}<style `
+    : `<style>${'</style '.repeat(400)}`
+}

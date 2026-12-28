@@ -32,6 +32,13 @@ function entry(start: number, end = start + 4, color = abc): ColorInformation {
   })
 }
 
+function onLine(line: number) {
+  return fromPartial<ColorInformation>({
+    color: abc,
+    range: { start: { line, character: 0 }, end: { line, character: 7 } },
+  })
+}
+
 // Collect our contribution only when the host invokes the provider.
 function provider(colors: () => ColorInformation[]) {
   return () => Promise.resolve(colors())
@@ -200,6 +207,62 @@ describe('merged swatch coverage', () => {
     })
 
     expect(covered).toStrictEqual(new Set([matches[2]]))
+  })
+
+  it('preserves distinct ends at the same start and counts repeated slots towards the limit', async () => {
+    const { doc, stop } = fixture()
+    const candidates = [3, 4, 5, 6].map(end => ({
+      start: 0,
+      end,
+      color: matches[0].color,
+    }))
+
+    execute.mockResolvedValue([
+      entry(0, 3),
+      entry(0, 3),
+      entry(0, 4),
+      entry(0, 5),
+      entry(0, 6),
+    ])
+    const covered = await coveredMatches(doc, candidates, {
+      limit: 4,
+      runSignature: 'same-start',
+    })
+
+    expect(covered).toStrictEqual(new Set(candidates.slice(0, 3)))
+    stop()
+  })
+
+  it('filters only the exact overlap across splits as competing ranges change', async () => {
+    const { doc, stop, refresh } = fixture()
+    const own = Array.from({ length: 10_000 }, (_, line) => onLine(line))
+    const supply = () => coordinateSwatches(doc, own, refresh)
+
+    for (const [version, external] of [
+      [2, [onLine(5000)]],
+      [3, [onLine(5000), onLine(5001)]],
+      [4, []],
+    ] as const) {
+      execute.mockImplementation(provider(() => [...external, ...supply()]))
+      Object.assign(doc, { version })
+      const options = { limit: 1, runSignature: String(version) }
+
+      await Promise.all([
+        coveredMatches(doc, matches, options),
+        coveredMatches(doc, matches, options),
+      ])
+      const filtered = supply()
+
+      expect(supply()).toBe(filtered)
+      expect(filtered).toHaveLength(own.length - external.length)
+      expect(filtered[4999]).toBe(own[4999])
+      expect(filtered[5000]).toBe(own[5000 + external.length])
+      expect(filtered.at(-1)).toBe(own.at(-1))
+    }
+
+    expect(execute).toHaveBeenCalledTimes(3)
+    expect(refresh).not.toHaveBeenCalled()
+    stop()
   })
 
   it('converts only the visible prefix to offsets even when a later overlap forces a recheck', async () => {
@@ -574,12 +637,12 @@ describe('merged swatch coverage', () => {
   })
 
   it.each([
-    [4999, true],
-    [5000, false],
-    [5500, false],
+    [4999, new Set([matches[1]])],
+    [5000, undefined],
+    [5500, undefined],
   ] as const)(
     'checks confirmation freshness at %i ms without another retry',
-    async (delay, fresh) => {
+    async (delay, expected) => {
       vi.useFakeTimers()
       const { doc, stop } = fixture()
 
@@ -599,9 +662,7 @@ describe('merged swatch coverage', () => {
         first.resolve([entry(0)])
         await vi.advanceTimersByTimeAsync(delay)
         second.resolve([entry(5)])
-        await expect(result).resolves.toStrictEqual(
-          fresh ? new Set([matches[1]]) : undefined,
-        )
+        await expect(result).resolves.toStrictEqual(expected)
         expect(execute).toHaveBeenCalledTimes(2)
         expect(vi.getTimerCount()).toBe(0)
       } finally {

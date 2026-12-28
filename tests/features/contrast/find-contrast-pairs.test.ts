@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { findContrastPairs } from '../../../src/features/contrast/find-contrast-pairs'
 import { collectStaticMarkupContexts } from '../../../src/features/contrast/markup-contexts'
 
-describe(findContrastPairs, () => {
+describe('findContrastPairs', () => {
   it('combines CSS and Tailwind contexts in source order without duplicates', async () => {
     const text = `<style>.a { color: red; background-color: white }</style>
       <div class="bg-black text-white" style="color: black; background-color: white">`
@@ -27,6 +27,7 @@ describe(findContrastPairs, () => {
 
   it('scans malformed tag suffixes without false markup', () => {
     const text = '<a x '.repeat(Math.floor((512 * 1024) / '<a x '.length))
+
     expect(collectStaticMarkupContexts(text, 'html')).toStrictEqual({
       attributes: [],
       styles: [],
@@ -60,6 +61,7 @@ describe(findContrastPairs, () => {
 
   it('skips malformed tag expressions without false markup', () => {
     const text = `<div data={fn(${'value + '.repeat(40_000)}`
+
     expect(collectStaticMarkupContexts(text, 'svelte')).toStrictEqual({
       attributes: [],
       styles: [],
@@ -99,6 +101,7 @@ const decoy = '<div class="bg-black text-white" style="color:white;background-co
 
   it('skips unclosed host expressions without false markup', () => {
     const text = `{{ "${'<a x '.repeat(Math.floor((512 * 1024) / '<a x '.length))}`
+
     expect(collectStaticMarkupContexts(text, 'vue')).toStrictEqual({
       attributes: [],
       styles: [],
@@ -300,7 +303,7 @@ const decoy = '<div className="bg-black text-white" />';
   it.each(['if', 'while', 'for', 'with', 'switch', 'catch'])(
     'recognizes regex literals after %s statement parentheses',
     async keyword => {
-      const condition = keyword === 'for' ? ';;' : 'value'
+      const condition = controlCondition(keyword)
       const text = `${keyword} (${condition}) /["}]/.test(value);
 const decoy = '<div className="bg-black text-white" />';
 <div className="bg-black text-white" />`
@@ -356,6 +359,7 @@ const decoy = '<div className="bg-black text-white" />';
 
   it('scans malformed regex expressions without false markup', () => {
     const text = `{{ /[}}${'<a x '.repeat(40_000)}`
+
     expect(collectStaticMarkupContexts(text, 'vue')).toStrictEqual({
       attributes: [],
       styles: [],
@@ -433,3 +437,7 @@ const decoy = '<div className="bg-black text-white" />';
     ])
   })
 })
+
+function controlCondition(keyword: string) {
+  return keyword === 'for' ? ';;' : 'value'
+}

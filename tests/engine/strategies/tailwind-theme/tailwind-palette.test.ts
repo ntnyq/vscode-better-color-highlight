@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveTailwindColorValue } from '../../../../src/engine/strategies/tailwind-theme/color'
 import { createTailwindBasePalette } from '../../../../src/engine/strategies/tailwind-theme/palette-v4'
 
-describe(createTailwindBasePalette, () => {
+describe('createTailwindBasePalette', () => {
   it('keeps the Tailwind v3 palette in auto mode without a v4 signal', () => {
     const palette = createTailwindBasePalette('auto', false)
 
@@ -44,7 +44,7 @@ describe(createTailwindBasePalette, () => {
   })
 })
 
-describe(resolveTailwindColorValue, () => {
+describe('resolveTailwindColorValue', () => {
   it.each([
     ['#ef4444', 'rgb(239, 68, 68)'],
     ['black', 'rgb(0, 0, 0)'],

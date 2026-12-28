@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../../detection'
 import { resolveDesignTokenColors } from './external-loader'
 import { resolveLocalDesignTokenColors } from './resolver'
@@ -63,13 +64,15 @@ export function findYamlDesignTokens(
   }
 
   const document = parseYamlDesignTokenDocument(text)
+
   if (!document) {
     return []
   }
+
   if (
-    context?.resolveDesignTokensAcrossFiles &&
-    context.workspaceIsTrusted &&
-    context.filePath
+    context?.resolveDesignTokensAcrossFiles === true &&
+    context.workspaceIsTrusted === true &&
+    isNonEmptyString(context.filePath)
   ) {
     return resolveDesignTokenColors(document, {
       filePath: context.filePath,
@@ -78,5 +81,6 @@ export function findYamlDesignTokens(
       workspaceReadBudget: context.workspaceReadBudget,
     })
   }
+
   return resolveLocalDesignTokenColors(document, context?.locateReference)
 }

@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { findLessVars } from '../../../src/engine/strategies/less-vars'
 import { FIXTURE_LESS } from '../../fixtures'
 
-describe(findLessVars, () => {
+describe('findLessVars', () => {
   it('finds Less variable usages with named-color values', async () => {
     const text = `
       @named-red: red;
       .cls { color: @named-red; }
     `
     const result = await findLessVars(text)
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
     expect(text.slice(result[0].start, result[0].end)).toBe('@named-red')
@@ -28,6 +29,7 @@ describe(findLessVars, () => {
   it('finds Less variable usages when the definition is inline in a rule block', async () => {
     const text = '.theme { @named-red: #ff0000; color: @named-red; }'
     const result = await findLessVars(text)
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
   })
@@ -56,6 +58,7 @@ describe(findLessVars, () => {
       .cls { color: @named-red; }
     `
     const result = await findLessVars(text)
+
     expect(
       result.some(match => text.slice(match.start, match.end) === '@named-red'),
     ).toBe(true)
@@ -82,6 +85,7 @@ describe(findLessVars, () => {
       .cls { color: @red2; border-color: @red; }
     `
     const result = await findLessVars(text)
+
     expect(result.some(match => match.start === text.indexOf('@red2'))).toBe(
       false,
     )

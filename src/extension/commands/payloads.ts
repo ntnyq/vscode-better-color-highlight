@@ -17,6 +17,7 @@ export function getReplaceColorPayload(
   }
 
   const range = getOffsetRange(value.range)
+
   if (!range || !isString(value.originalText)) {
     return undefined
   }
@@ -53,6 +54,7 @@ export function getAdjustColorAlphaPayload(
   }
 
   const range = getOffsetRange(value.range)
+
   if (!range) {
     return undefined
   }

@@ -11,7 +11,7 @@ import {
   rgbString,
 } from '../../../src/shared/color'
 
-describe(hexToRgb, () => {
+describe('hexToRgb', () => {
   it('parses 3-digit hex', () => {
     expect(hexToRgb('#f00')).toStrictEqual({ r: 255, g: 0, b: 0 })
   })
@@ -43,9 +43,10 @@ describe(hexToRgb, () => {
   })
 })
 
-describe(hexARGBToRgb, () => {
+describe('hexARGBToRgb', () => {
   it('parses 8-digit hex as ARGB', () => {
     const result = hexARGBToRgb('#80ff0000')
+
     expect(result).toBeDefined()
     expect(result!.r).toBe(255)
     expect(result!.g).toBe(0)
@@ -58,9 +59,10 @@ describe(hexARGBToRgb, () => {
   })
 })
 
-describe(hslToRgb, () => {
+describe('hslToRgb', () => {
   it('converts pure red', () => {
     const [r, g, b] = hslToRgb(0, 1, 0.5)
+
     expect(r).toBe(255)
     expect(g).toBe(0)
     expect(b).toBe(0)
@@ -68,6 +70,7 @@ describe(hslToRgb, () => {
 
   it('converts pure green', () => {
     const [r, g, b] = hslToRgb(120, 1, 0.5)
+
     expect(r).toBe(0)
     expect(g).toBe(255)
     expect(b).toBe(0)
@@ -75,6 +78,7 @@ describe(hslToRgb, () => {
 
   it('converts pure blue', () => {
     const [r, g, b] = hslToRgb(240, 1, 0.5)
+
     expect(r).toBe(0)
     expect(g).toBe(0)
     expect(b).toBe(255)
@@ -82,15 +86,17 @@ describe(hslToRgb, () => {
 
   it('handles zero saturation (gray)', () => {
     const [r, g, b] = hslToRgb(0, 0, 0.5)
+
     expect(r).toBe(128)
     expect(g).toBe(128)
     expect(b).toBe(128)
   })
 })
 
-describe(hwbToRgb, () => {
+describe('hwbToRgb', () => {
   it('converts pure red', () => {
     const [r, g, b] = hwbToRgb(0, 0, 0)
+
     expect(r).toBe(255)
     expect(g).toBe(0)
     expect(b).toBe(0)
@@ -98,15 +104,17 @@ describe(hwbToRgb, () => {
 
   it('returns gray when w+b >= 1', () => {
     const [r, g, b] = hwbToRgb(0, 0.5, 0.5)
+
     expect(r).toBe(128)
     expect(g).toBe(128)
     expect(b).toBe(128)
   })
 })
 
-describe(labToRgb, () => {
+describe('labToRgb', () => {
   it('converts white', () => {
     const [r, g, b] = labToRgb(100, 0, 0)
+
     expect(r).toBe(255)
     expect(g).toBe(255)
     expect(b).toBe(255)
@@ -121,18 +129,20 @@ describe(labToRgb, () => {
   })
 })
 
-describe(lchToRgb, () => {
+describe('lchToRgb', () => {
   it('converts white', () => {
     const [r, g, b] = lchToRgb(100, 0, 0)
+
     expect(r).toBe(255)
     expect(g).toBe(255)
     expect(b).toBe(255)
   })
 })
 
-describe(oklabToRgb, () => {
+describe('oklabToRgb', () => {
   it('converts white', () => {
     const [r, g, b] = oklabToRgb(1, 0, 0)
+
     expect(r).toBe(255)
     expect(g).toBe(255)
     expect(b).toBe(255)
@@ -140,22 +150,24 @@ describe(oklabToRgb, () => {
 
   it('converts black', () => {
     const [r, g, b] = oklabToRgb(0, 0, 0)
+
     expect(r).toBe(0)
     expect(g).toBe(0)
     expect(b).toBe(0)
   })
 })
 
-describe(oklchToRgb, () => {
+describe('oklchToRgb', () => {
   it('converts white', () => {
     const [r, g, b] = oklchToRgb(1, 0, 0)
+
     expect(r).toBe(255)
     expect(g).toBe(255)
     expect(b).toBe(255)
   })
 })
 
-describe(rgbString, () => {
+describe('rgbString', () => {
   it('formats rgb() without alpha', () => {
     expect(rgbString(255, 0, 0)).toBe('rgb(255, 0, 0)')
   })

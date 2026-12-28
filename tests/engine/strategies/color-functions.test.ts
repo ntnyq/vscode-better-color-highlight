@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { findColorFunctions } from '../../../src/engine/strategies/color-functions'
 
-describe(findColorFunctions, () => {
+describe('findColorFunctions', () => {
   it.each(['1', '.', ' ', '--'])(
     'bounds malformed shorthand scanning for repeated %j',
     repeated => {
       const text = `--brand-rgb: ${repeated.repeat(64_000)}x`
+
       expect(findColorFunctions(text)).toStrictEqual([])
     },
   )
 
   it('finds rgb() function', () => {
     const result = findColorFunctions('color: rgb(255, 0, 0);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
   })
@@ -42,6 +44,7 @@ describe(findColorFunctions, () => {
 
   it('finds rgba() function', () => {
     const result = findColorFunctions('color: rgba(255, 0, 0, 0.5);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toContain('rgba')
   })
@@ -66,23 +69,27 @@ describe(findColorFunctions, () => {
 
   it('finds hsl() function', () => {
     const result = findColorFunctions('color: hsl(0, 100%, 50%);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
   })
 
   it('finds hsla() function', () => {
     const result = findColorFunctions('color: hsla(0, 100%, 50%, 0.5);')
+
     expect(result).toHaveLength(1)
   })
 
   it('finds space-delimited hsl()', () => {
     const result = findColorFunctions('color: hsl(0 100% 50%);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
   })
 
   it('finds lch() function', () => {
     const result = findColorFunctions('color: lch(50 30 0);')
+
     expect(result).toHaveLength(1)
   })
 
@@ -95,11 +102,13 @@ describe(findColorFunctions, () => {
 
   it('finds oklch() function', () => {
     const result = findColorFunctions('color: oklch(0.5 0.1 0);')
+
     expect(result).toHaveLength(1)
   })
 
   it('finds lab() function', () => {
     const result = findColorFunctions('color: lab(50 0 0);')
+
     expect(result).toHaveLength(1)
   })
 
@@ -112,11 +121,13 @@ describe(findColorFunctions, () => {
 
   it('finds oklab() function', () => {
     const result = findColorFunctions('color: oklab(0.5 0 0);')
+
     expect(result).toHaveLength(1)
   })
 
   it('finds CSS variable shorthand', () => {
     const result = findColorFunctions('--color-rgb: 255 0 0;')
+
     expect(result).toHaveLength(1)
   })
 
@@ -124,6 +135,7 @@ describe(findColorFunctions, () => {
     const value = '255 0 0'.padEnd(256)
     const valid = `--valid-rgb:\n${' '.repeat(1000)}${value};`
     const text = `--empty-rgb: ; --long-rgb: ${value} ; ${valid}`
+
     expect(findColorFunctions(text)).toStrictEqual([
       {
         start: text.indexOf(valid),
@@ -137,6 +149,7 @@ describe(findColorFunctions, () => {
   it('retains valid children of an invalid color and later siblings', () => {
     const text =
       'color-mix(in invalid, rgb(255 0 0), hwb(120 0% 0%)); rgb(0 0 255)'
+
     expect(
       findColorFunctions(text).map(({ start, end, color }) => [
         text.slice(start, end),
@@ -152,6 +165,7 @@ describe(findColorFunctions, () => {
   it('counts only supported functions toward the nesting limit', () => {
     const atLimit = `${'rgb(calc('.repeat(31)}rgb(1 2 3)${'))'.repeat(31)}`
     const text = `${atLimit}; rgb(calc(${atLimit})); rgb(4 5 6)`
+
     expect(findColorFunctions(text).map(({ start }) => start)).toStrictEqual([
       text.indexOf('rgb(1'),
       text.indexOf('rgb(4'),
@@ -173,24 +187,28 @@ describe(findColorFunctions, () => {
 
   it('finds CSS variable shorthand with signed lab channels', () => {
     const result = findColorFunctions('--token-lab: 70 +20 -30;')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(187, 160, 226)')
   })
 
   it('finds CSS variable shorthand with signed oklab channels', () => {
     const result = findColorFunctions('--token-oklab: 0.7 +0.1 -0.05;')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(200, 131, 188)')
   })
 
   it('finds color() in display-p3 space', () => {
     const result = findColorFunctions('color: color(display-p3 1 0 0);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgb(255, 0, 0)')
   })
 
   it('finds color() with alpha channel', () => {
     const result = findColorFunctions('color: color(srgb 1 0 0 / 0.5);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgba(255, 0, 0, 0.5)')
   })
@@ -201,12 +219,14 @@ describe(findColorFunctions, () => {
 
   it('preserves slash alpha in space-delimited rgb()', () => {
     const result = findColorFunctions('color: rgb(42 42 42 / 0.42);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgba(42, 42, 42, 0.42)')
   })
 
   it('preserves slash alpha in space-delimited hsl()', () => {
     const result = findColorFunctions('color: hsl(0 100% 50% / 42%);')
+
     expect(result).toHaveLength(1)
     expect(result[0].color).toBe('rgba(255, 0, 0, 0.42)')
   })

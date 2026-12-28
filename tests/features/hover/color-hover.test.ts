@@ -51,6 +51,7 @@ const defaultConfig: NestedScopedConfigs = {
 function referenceOptions(text: string, source: string, languageId = 'css') {
   const config = { ...defaultConfig, enableHover: true }
   const filePath = `file:///workspace/main.${languageId}`
+
   return {
     config,
     detectors: getStrategies(languageId, config, filePath),
@@ -79,6 +80,7 @@ describe('color reference chains', () => {
       matchCacheKey: 'main.css:1',
     }
     const first = await getColorHover(input)
+
     expect(first?.presentations.hex).toBe('#3b82f6')
     expect(first?.originalText).toBe('var(--button-bg)')
     const markdown = buildColorHoverMarkdown(
@@ -95,12 +97,14 @@ describe('color reference chains', () => {
       detectors: [],
       offset: text.indexOf('var(--blue-500)'),
     })
+
     expect(cached?.references).toMatchObject([{ name: '--blue-500' }])
     expect(buildColorHoverMarkdown(cached!)).toContain('`main.css:2`')
     expect(buildColorHoverMarkdown(cached!)).not.toContain('Go to Definition')
     const command = await getColorAtOffset(
       referenceOptions(text, 'var(--button-bg)'),
     )
+
     expect(command?.references).toBeUndefined()
   })
 
@@ -113,11 +117,13 @@ describe('color reference chains', () => {
         'var(--x,',
       )
       const hover = await getColorHover(input)
+
       expect(hover?.references).toMatchObject([
         { name: '--x', fallback: true, children: [{ name: '--safe' }] },
       ])
       expect(hover?.references?.[0].location).toBeUndefined()
       const markdown = buildColorHoverMarkdown(hover!)
+
       expect(markdown).toContain('`--x` (fallback)')
       expect(markdown).toContain('→ `#aabbcc`')
       expect(markdown).not.toContain('`--loop`')
@@ -131,6 +137,7 @@ describe('color reference chains', () => {
     }
     .button { color: var(--mix); }`
     const hover = await getColorHover(referenceOptions(text, 'var(--mix)'))
+
     expect(hover?.references).toMatchObject([
       {
         name: '--mix',
@@ -142,6 +149,7 @@ describe('color reference chains', () => {
     ])
     expect(buildColorHoverMarkdown(hover!)).toContain('Result → `#800080`')
     const expression = await getColorHover(referenceOptions(text, 'color-mix'))
+
     expect(expression?.references).toStrictEqual(
       hover?.references?.[0].children,
     )
@@ -158,8 +166,10 @@ describe('color reference chains', () => {
     const hover = await getColorHover(
       referenceOptions(text, '{semantic.base}', 'jsonc'),
     )
+
     expect(hover?.editMode).toBe('read-only')
     const markdown = buildColorHoverMarkdown(hover!)
+
     expect(markdown).toMatch(
       /`button`.*main\.jsonc:6.*`semantic\.base`.*main\.jsonc:5.*`brand\/colors`.*main\.jsonc:3.*→ `#0000ff`/su,
     )
@@ -167,6 +177,7 @@ describe('color reference chains', () => {
     const literal = await getColorHover(
       referenceOptions(text, '[0, 0, 1]', 'jsonc'),
     )
+
     expect(buildColorHoverMarkdown(literal!)).not.toContain('Reference chain')
   })
 
@@ -186,6 +197,7 @@ describe('color reference chains', () => {
     })
     const hover = await getColorHover(referenceOptions(text, '{link2}', 'json'))
     const markdown = buildColorHoverMarkdown(hover!)
+
     expect(markdown.match(/`link\d+`/gu)).toHaveLength(33)
     expect(markdown).toContain('`link33`')
     await expect(
@@ -201,6 +213,7 @@ describe('color reference chains', () => {
     const hover = await getColorHover(
       referenceOptions(text, '#/$extensions/red', 'json'),
     )
+
     expect(hover?.references?.[0].children).toStrictEqual([
       { name: '#/$extensions/red' },
     ])
@@ -210,11 +223,13 @@ describe('color reference chains', () => {
     const inputs = Array.from({ length: 40 }, (_, index) => ({
       name: `--input-${index}`,
     }))
+
     expect(formatReferenceChain(inputs, '#123456')).not.toContain('…')
     const markdown = formatReferenceChain(
       [...inputs, { name: '--omitted' }],
       '#123456',
     )
+
     expect(markdown).toContain('`--input-39`')
     expect(markdown).not.toContain('--omitted')
     expect(markdown).toContain('…  \nResult → `#123456`')
@@ -268,8 +283,10 @@ describe('color reference chains', () => {
       const directory = vi
         .spyOn(files, 'workspacePathIsDirectory')
         .mockResolvedValue(false)
+
       try {
         const input = referenceOptions(text, expression, languageId)
+
         input.config.resolveCssVariablesAcrossFiles = true
         input.config.cssVariablePaths = [target]
         input.config.resolveDesignTokensAcrossFiles = true
@@ -281,9 +298,11 @@ describe('color reference chains', () => {
           ...input,
           workspaceIsTrusted: true,
         })
+
         expect(read).toHaveBeenCalledTimes(1)
         const filePath = `file:///workspace/${target}`
         const origin = hover?.references?.[0]
+
         expect(origin?.name).toBe(names[0])
         expect(origin?.children).toMatchObject([
           {
@@ -312,13 +331,14 @@ describe('color reference chains', () => {
     })
     const hover = await getColorHover(referenceOptions(text, '{brand}', 'json'))
     const markdown = buildColorHoverMarkdown(hover!)
+
     expect(markdown).toContain(String.raw`a\u0060\u000a`)
     expect(markdown).not.toContain('[click](')
     expect(markdown).not.toContain('$(zap)')
   })
 })
 
-describe(getColorHover, () => {
+describe('getColorHover', () => {
   it('selects the innermost cached range and excludes its end offset', async () => {
     const text = 'var(--brand, #abc)'
     const inner = { start: 13, end: 17, color: 'rgb(170, 187, 204)' }
@@ -350,11 +370,13 @@ describe(getColorHover, () => {
         detectors: getStrategies(languageId, config, filePath),
         offset: text.indexOf(source) + 1,
       })
+
       expect(hover).toMatchObject({
         editMode: 'read-only',
         originalText: source,
       })
       const markdown = buildColorHoverMarkdown(hover!)
+
       expect(markdown).toContain('color-highlight.copyColorAsHex')
       expect(markdown).not.toContain('color-highlight.replaceColor')
       expect(markdown).not.toContain('color-highlight.adjustColorAlpha')
@@ -419,9 +441,8 @@ describe(getColorHover, () => {
     let invocation = 0
     const detector = vi.fn<ColorDetector>(() => {
       invocation++
-      return invocation === 1
-        ? firstScan.promise
-        : [{ start: 14, end: 21, color: 'rgb(255, 0, 0)' }]
+
+      return detectorResult(invocation, firstScan)
     })
     let firstCancelled = false
     const matchCache = new Map()
@@ -443,6 +464,7 @@ describe(getColorHover, () => {
         },
       },
     })
+
     await vi.waitFor(() => expect(detector).toHaveBeenCalledTimes(1))
     firstCancelled = true
 
@@ -450,6 +472,7 @@ describe(getColorHover, () => {
       ...options,
       cancellationToken: { isCancellationRequested: false },
     })
+
     firstScan.resolve([{ start: 14, end: 21, color: 'rgb(255, 0, 0)' }])
 
     await expect(firstRequest).resolves.toBeNull()
@@ -468,10 +491,9 @@ describe(getColorHover, () => {
     const laterRead = vi.fn<() => void>()
     const detector = vi.fn<ColorDetector>(async (_text, context) => {
       await deferredStat.promise
-      if (context?.signal?.isCancellationRequested) {
-        return []
-      }
-      laterRead()
+
+      readIfActive(context?.signal, laterRead)
+
       return []
     })
     const request = getColorHover({
@@ -487,6 +509,7 @@ describe(getColorHover, () => {
       offset: 16,
       text: '.box { color: #ff0000; }',
     })
+
     await vi.waitFor(() => expect(detector).toHaveBeenCalledTimes(1))
     cancelled = true
     deferredStat.resolve(null)
@@ -549,6 +572,7 @@ describe(getColorHover, () => {
     const deferredScan = Promise.withResolvers<null>()
     const detector = vi.fn<ColorDetector>(async () => {
       await deferredScan.promise
+
       return [{ start: 14, end: 21, color: 'rgb(255, 0, 0)' }]
     })
     const matchCache = new Map()
@@ -564,6 +588,7 @@ describe(getColorHover, () => {
         text: '.box { color: #ff0000; }',
       }),
     )
+
     await vi.waitFor(() => expect(detector).toHaveBeenCalledTimes(33))
 
     deferredScan.resolve(null)
@@ -741,7 +766,7 @@ describe(getColorHover, () => {
   })
 })
 
-describe(buildColorHoverMarkdown, () => {
+describe('buildColorHoverMarkdown', () => {
   it('renders color formats with copy and replace icon command links', () => {
     const result = buildColorHoverMarkdown({
       originalColor: 'rgba(255, 0, 0, 0.5)',
@@ -896,3 +921,21 @@ describe(buildColorHoverMarkdown, () => {
     expect(result.match(/\[!\[Copy /gu)).toHaveLength(4)
   })
 })
+
+function detectorResult(
+  invocation: number,
+  firstScan: PromiseWithResolvers<ColorMatch[]>,
+): ColorMatch[] | Promise<ColorMatch[]> {
+  return invocation === 1
+    ? firstScan.promise
+    : [{ start: 14, end: 21, color: 'rgb(255, 0, 0)' }]
+}
+
+function readIfActive(
+  signal: { isCancellationRequested: boolean } | undefined,
+  read: () => void,
+) {
+  if (signal?.isCancellationRequested !== true) {
+    read()
+  }
+}

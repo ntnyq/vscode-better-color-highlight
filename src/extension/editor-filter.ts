@@ -12,6 +12,7 @@ export function shouldTrackDocument(
   document: Pick<TextDocument, 'uri'>,
 ): boolean {
   const scheme = document.uri.scheme.toLowerCase()
+
   return !EXCLUDED_SCHEME_KEYWORDS.some(keyword => scheme.includes(keyword))
 }
 

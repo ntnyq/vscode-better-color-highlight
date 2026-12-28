@@ -2,6 +2,7 @@ import { window } from 'vscode'
 import type { TextEditorDecorationType } from 'vscode'
 import type { DecorationStyle } from '../types'
 import { buildDecorationOptions } from './marker-types'
+import { OverviewRanges } from './overview-ranges'
 
 /**
  * Build the stable cache key for one decoration type.
@@ -26,6 +27,8 @@ function createDecorationTypeKey(
  * The cache is lazily populated and must be disposed when no longer needed.
  */
 export class DecorationTypeCache {
+  public readonly overview = new OverviewRanges()
+
   /**
    * Cached decoration types keyed by marker type, color, and ruler setting.
    */
@@ -82,6 +85,7 @@ export class DecorationTypeCache {
     }
 
     this.cache.clear()
+    this.overview.clear()
   }
 
   /**

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { resolveStylusVarDefinition } from '../../../src/engine/strategies/stylus-vars'
 
-describe(resolveStylusVarDefinition, () => {
+describe('resolveStylusVarDefinition', () => {
   it('resolves direct colors with exact ranges for bare variables', async () => {
     const text = 'brand = #336699\na\n  color brand'
     const usage = text.lastIndexOf('brand')
@@ -39,11 +39,13 @@ describe(resolveStylusVarDefinition, () => {
 
   it('uses the last definition and excludes definition tokens', async () => {
     const text = 'brand = #111\nbrand = #222\na\n  color brand'
+
     await expect(resolveStylusVarDefinition(text, 2)).resolves.toBeNull()
     const target = await resolveStylusVarDefinition(
       text,
       text.lastIndexOf('brand'),
     )
+
     expect(target?.targetSelectionRange).toStrictEqual({ start: 13, end: 18 })
   })
 

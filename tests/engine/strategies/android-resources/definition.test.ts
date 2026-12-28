@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StrategyContext } from '../../../../src/engine/detection'
 import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
+import { requireValue } from '../../../require-value'
 
 const files = new Map<string, string>()
 const readDirectory = vi.fn<typeof WorkspaceFileSystem.readWorkspaceDirectory>()
 const readFile = vi.fn<typeof WorkspaceFileSystem.readWorkspaceFile>()
 const statFile = vi.fn<typeof WorkspaceFileSystem.statWorkspaceFile>()
+
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
   async importActual => ({
@@ -53,17 +55,21 @@ function listResourcePaths(
     string,
     { name: string; kind: 'file' | 'directory' }
   >()
+
   for (const filePath of files.keys()) {
     if (!filePath.startsWith(prefix)) {
       continue
     }
+
     const relative = filePath.slice(prefix.length)
     const name = relative.split('/')[0]
+
     entries.set(name, {
       name,
       kind: relative.includes('/') ? 'directory' : 'file',
     })
   }
+
   return Promise.resolve([...entries.values()])
 }
 
@@ -81,6 +87,7 @@ describe('android resource definition navigation', () => {
     )
     readFile.mockReset().mockImplementation(path => {
       const text = files.get(getWorkspacePathIdentity(path))
+
       return text === undefined
         ? Promise.reject(new Error('Missing resource'))
         : Promise.resolve(text)
@@ -89,7 +96,8 @@ describe('android resource definition navigation', () => {
 
   it('follows cross-file aliases to the terminal declaration with precise ranges', async () => {
     const target = await resolve()
-    const text = files.get(COLORS) ?? ''
+    const text = requireValue(files.get(COLORS))
+
     expect(target).toStrictEqual({
       originRange: {
         start: SOURCE.indexOf('@color/alias'),
@@ -109,11 +117,13 @@ describe('android resource definition navigation', () => {
   it('uses the current unsaved values document and supports item aliases', async () => {
     const text =
       '<resources><color name="brand">#123</color><item type="color" name="alias">@color/brand</item></resources>'
+
     files.delete(ALIASES)
     const target = await resolve(text, {
       ...CONTEXT,
       filePath: `file://${COLORS}`,
     })
+
     expect(target?.targetFilePath).toBe(`file://${COLORS}`)
     expect(target?.targetText).toBe(text)
     expect(readFile).not.toHaveBeenCalled()
@@ -183,6 +193,7 @@ describe('android resource definition navigation', () => {
       await expect(resolve()).resolves.toBeNull()
       readDirectory.mockImplementationOnce(async directoryPath => {
         const entries = await listResourcePaths(directoryPath)
+
         return entries.toReversed()
       })
       await expect(resolve()).resolves.toBeNull()
@@ -206,18 +217,18 @@ describe('android resource definition navigation', () => {
     await expect(resolve()).resolves.toBeNull()
     files.set(
       COLORS,
-      `<resources>${Array.from({ length: 70 }, (_, index) => `<color name="c${index}">${index === 69 ? '#fff' : `@color/c${index + 1}`}</color>`).join('')}<color name="brand">@color/c0</color></resources>`,
+      `<resources>${Array.from({ length: 70 }, (_, index) => `<color name="c${index}">${aliasValue(index)}</color>`).join('')}<color name="brand">@color/c0</color></resources>`,
     )
     await expect(resolve()).resolves.toBeNull()
   })
 
   it('rebuilds after edits, deletions, creations, and qualifier renames', async () => {
     await expect(resolve()).resolves.toMatchObject({
-      targetText: expect.stringContaining('#80ff0000'),
+      targetText: expect.stringContaining('#80ff0000') as unknown,
     })
     files.set(COLORS, resource('brand', '#00000000'))
     await expect(resolve()).resolves.toMatchObject({
-      targetText: expect.stringContaining('#00000000'),
+      targetText: expect.stringContaining('#00000000') as unknown,
     })
     files.set(COLORS, resource('brand', '@color/missing'))
     await expect(resolve()).resolves.toBeNull()
@@ -274,7 +285,9 @@ describe('android resource definition navigation', () => {
         kind: 'file' as const,
       })),
       [{ name: 'values', kind: 'unknown' as const }],
-    ].map(entries => ({ entries })),
+    ].map(entries => ({
+      entries,
+    })),
   )(
     'rejects oversized or unsupported resource directory listings',
     async ({ entries }) => {
@@ -293,7 +306,9 @@ describe('android resource definition navigation', () => {
         name: `unrelated${index}`,
         kind: 'file' as const,
       })),
-    ].map(entries => ({ entries })),
+    ].map(entries => ({
+      entries,
+    })),
   )(
     'rejects incomplete, linked, or escaping resource file listings',
     async ({ entries }) => {
@@ -307,6 +322,7 @@ describe('android resource definition navigation', () => {
 
   it('checks byte limits after reading, including growth since stat', async () => {
     const oversized = `<!--${'界'.repeat(180_000)}-->${resource('brand', '#fff')}`
+
     statFile.mockResolvedValueOnce({ mtimeMs: 1, size: 10 })
     readFile.mockResolvedValueOnce(oversized)
     await expect(resolve()).resolves.toBeNull()
@@ -322,6 +338,7 @@ describe('android resource definition navigation', () => {
     ]) {
       files.set(`${path}/values/colors.xml`, resource('brand', '#fff'))
     }
+
     await expect(resolve()).resolves.toMatchObject({ targetFilePath: COLORS })
     expect(readDirectory.mock.calls).toStrictEqual([[ROOT], [`${ROOT}/values`]])
     expect(readFile.mock.calls).toStrictEqual([[COLORS], [ALIASES]])
@@ -332,35 +349,23 @@ describe('android resource definition navigation', () => {
     async phase => {
       const signal = { isCancellationRequested: false }
       const deferred = Promise.withResolvers<null>()
-      if (phase === 'discovery') {
-        readDirectory.mockImplementationOnce(async () => {
-          await deferred.promise
-          return [{ name: 'values', kind: 'directory' }]
-        })
-      } else if (phase === 'stat') {
-        statFile.mockImplementationOnce(async () => {
-          await deferred.promise
-          return { mtimeMs: 1, size: 40 }
-        })
-      } else {
-        readFile.mockImplementationOnce(async () => {
-          await deferred.promise
-          return resource('brand', '#fff')
-        })
-      }
+
+      cancelDuringPhase(phase, deferred)
+
       const pending = resolve(SOURCE, { ...CONTEXT, signal })
       const deferredMock = {
         discovery: readDirectory,
         stat: statFile,
         read: readFile,
       }[phase]
+
       await vi.waitFor(() => {
         expect(deferredMock).toHaveBeenCalledTimes(1)
       })
       signal.isCancellationRequested = true
       deferred.resolve(null)
       await expect(pending).resolves.toBeNull()
-      expect(readFile).toHaveBeenCalledTimes(phase === 'read' ? 1 : 0)
+      expect(readFile).toHaveBeenCalledTimes(Number(phase === 'read'))
     },
   )
 
@@ -371,8 +376,41 @@ describe('android resource definition navigation', () => {
     files.clear()
     files.set(`${root}/values/colors.xml`, resource('alias', '#f00'))
     const target = await resolve(SOURCE, { ...CONTEXT, filePath })
-    expect(getWorkspacePathIdentity(target?.targetFilePath ?? '')).toBe(
+
+    expect(getWorkspacePathIdentity(requireValue(target?.targetFilePath))).toBe(
       `${root}/values/colors.xml`,
     )
   })
 })
+
+function cancelDuringPhase(
+  phase: string,
+  deferred: PromiseWithResolvers<null>,
+) {
+  if (phase === 'discovery') {
+    readDirectory.mockImplementationOnce(async () => {
+      await deferred.promise
+
+      return [{ name: 'values', kind: 'directory' }]
+    })
+  } else if (phase === 'stat') {
+    statFile.mockImplementationOnce(async () => {
+      await deferred.promise
+
+      return {
+        mtimeMs: 1,
+        size: 40,
+      }
+    })
+  } else {
+    readFile.mockImplementationOnce(async () => {
+      await deferred.promise
+
+      return resource('brand', '#fff')
+    })
+  }
+}
+
+function aliasValue(index: number) {
+  return index === 69 ? '#fff' : `@color/c${index + 1}`
+}

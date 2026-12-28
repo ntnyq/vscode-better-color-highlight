@@ -1,5 +1,6 @@
 import type { TextDocument } from 'vscode'
 import type { ColorMatch } from '../../engine/detection'
+import { parseResolvedColor } from '../../shared/color/presentation'
 import { nativeColorMatches, MAX_DOCUMENT_COLOR_COUNT } from './native-matches'
 
 type Matches = readonly ColorMatch[]
@@ -57,7 +58,10 @@ export function trackVisibleScan(
       // Avoid retaining unbounded detector output for a dense document.
       const retained =
         matches.length > MAX_DOCUMENT_COLOR_COUNT
-          ? Array.from(nativeColorMatches(matches, true), entry => entry.match)
+          ? Array.from(
+              nativeColorMatches(matches, true, parseResolvedColor),
+              entry => entry.match,
+            )
           : matches
 
       if (pending) {

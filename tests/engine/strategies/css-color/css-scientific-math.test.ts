@@ -5,6 +5,7 @@ import {
   formatCssColor,
   parseCssColorExpression,
 } from '../../../../src/engine/strategies/css-color/parser'
+import { requireValue } from '../../../require-value'
 
 const CHANNELS = new Map([
   ['r', 128],
@@ -42,6 +43,7 @@ describe('static CSS trigonometric and exponential calculations', () => {
   it('counts signed numeric tokens independently of nesting depth', () => {
     for (const literal of ['-0', '+0', '-1', '+1']) {
       const source = `${'abs('.repeat(32)}${literal}${')'.repeat(32)}`
+
       expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(
         Math.abs(Number(literal)),
       )
@@ -87,11 +89,9 @@ describe('static CSS trigonometric and exponential calculations', () => {
     'rejects non-finite operands before evaluating %s',
     name => {
       let args = 'r'
-      if (name === 'pow') {
-        args = 'r, 0'
-      } else if (name === 'atan2') {
-        args = 'r, 1'
-      }
+
+      args = mathArguments(name, args)
+
       for (const value of [Infinity, -Infinity, Number.NaN]) {
         expect(
           evaluateColorCalc(`${name}(${args})`, new Map([['r', value]])),
@@ -150,6 +150,7 @@ describe('static CSS trigonometric and exponential calculations', () => {
     ['calc(sin(90deg) * 25%)', 25, 'percentage'],
   ])('evaluates %s with its result type', (source, value, unit) => {
     const result = evaluateColorCalc(source, CHANNELS)
+
     expect(result?.unit).toBe(unit)
     expect(result?.value).toBeCloseTo(value, 12)
   })
@@ -266,6 +267,7 @@ describe('static CSS trigonometric and exponential calculations', () => {
         evaluateColorCalc(`${name}(${args})`, new Map([['r', Infinity]])),
       ).toBeNull()
     }
+
     expect(evaluateColorCalc(`${name} (1)`, CHANNELS)).toBeNull()
     expect(evaluateColorCalc(`${name}(1`, CHANNELS)).toBeNull()
   })
@@ -296,15 +298,19 @@ describe('static CSS trigonometric and exponential calculations', () => {
 
   it('shares exact nesting, token, and character limits across function families', () => {
     const nested = `${'sqrt('.repeat(32)}1${')'.repeat(32)}`
+
     expect(evaluateColorCalc(nested, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(`hypot(${nested})`, CHANNELS)).toBeNull()
     const mixed = `${'hypot(pow(sqrt('.repeat(10)}1${'), 2))'.repeat(10)}`
+
     expect(evaluateColorCalc(mixed, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(`sin(asin(abs(${mixed})))`, CHANNELS)).toBeNull()
     const tokens = `hypot(${Array.from({ length: 127 }, () => '0').join(',')})`
+
     expect(evaluateColorCalc(tokens, CHANNELS)?.value).toBe(0)
     expect(evaluateColorCalc(tokens.replace(')', ',0)'), CHANNELS)).toBeNull()
     const source = `sqrt(${' '.repeat(4089)}1)`
+
     expect(source).toHaveLength(4096)
     expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(`${source} `, CHANNELS)).toBeNull()
@@ -344,7 +350,8 @@ describe('static CSS trigonometric and exponential calculations', () => {
     ['rgb(calc(pi) calc(e) 0)', 'rgb(3, 3, 0)'],
   ])('owns the complete color expression %s', (source, color) => {
     const parsed = parseCssColorExpression(source)
-    expect(parsed && formatCssColor(parsed)).toBe(color)
+
+    expect(formatCssColor(requireValue(parsed))).toBe(color)
     expect(findColorFunctions(source)).toStrictEqual([
       { start: 0, end: source.length, color },
     ])
@@ -370,6 +377,7 @@ describe('static CSS trigonometric and exponential calculations', () => {
   it('recovers complete colors after unclosed or over-limit calculations', () => {
     const invalid = `rgb(${'sqrt(pow('.repeat(10_000)}1; rgb(hypot(${'1,'.repeat(200)}1) 0 0); `
     const valid = 'rgb(pow(2, 7) 0 0)'
+
     expect(findColorFunctions(invalid + valid)).toStrictEqual([
       {
         start: invalid.length,
@@ -379,3 +387,13 @@ describe('static CSS trigonometric and exponential calculations', () => {
     ])
   })
 })
+
+function mathArguments(name: string, args: string) {
+  if (name === 'pow') {
+    return 'r, 0'
+  } else if (name === 'atan2') {
+    return 'r, 1'
+  }
+
+  return args
+}

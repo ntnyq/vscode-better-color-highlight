@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type { CssVarDeclaration } from '../css-vars/parser'
 import { resolveTailwindColorValueImmediately } from './color'
 import { createTailwindBasePalette } from './palette-v4'
@@ -120,11 +121,13 @@ export function resolveTailwindThemeImmediately(
   const hasV4Signal = sources.some(source => source.hasV4Signal)
   const mode = selectResolvedMode(requestedMode, hasV4Signal)
   const definitions = new Map<string, ThemeValueDefinition>()
+
   for (const [name, value] of createTailwindBasePalette(mode, hasV4Signal)) {
     definitions.set(name, { inline: false, value })
   }
 
   let hasColorNamespaceReset = false
+
   for (const event of createCascadeEvents(sources)) {
     if (event.kind === 'reset') {
       definitions.clear()
@@ -138,15 +141,15 @@ export function resolveTailwindThemeImmediately(
 
   const customProperties = sources.flatMap(source => source.customProperties)
   const colors = new Map<string, TailwindThemeColor>()
+
   for (const [name, definition] of definitions) {
-    const resolved = resolveDefinition(
-      name,
-      definition,
+    const resolved = resolveDefinition(name, definition, {
       definitions,
       customProperties,
-      new Set(),
-      0,
-    )
+      stack: new Set(),
+      depth: 0,
+    })
+
     if (resolved) {
       colors.set(name, resolved)
     }
@@ -182,14 +185,17 @@ function createCascadeEvents(
   sources: readonly ParsedTailwindThemeSource[],
 ): ThemeCascadeEvent[] {
   const events: ThemeCascadeEvent[] = []
+
   for (const source of sources) {
     for (const declaration of source.themeDeclarations) {
       const event = createCascadeEvent(declaration)
+
       if (event) {
         events.push(event)
       }
     }
   }
+
   return events
 }
 
@@ -200,20 +206,28 @@ function createCascadeEvent(
   declaration: TailwindThemeDeclaration,
 ): ThemeCascadeEvent | null {
   const semanticValue = normalizeSemanticValue(declaration.value)
+
   if (declaration.name === '--*' || declaration.name === '--color-*') {
     return semanticValue === 'initial' ? { kind: 'reset' } : null
   }
+
   if (!declaration.name.startsWith('--color-')) {
     return null
   }
 
   const name = declaration.name.slice('--color-'.length)
+
   if (!name) {
     return null
   }
+
   if (semanticValue === 'initial') {
-    return { kind: 'remove', name }
+    return {
+      kind: 'remove',
+      name,
+    }
   }
+
   return {
     kind: 'set',
     name,
@@ -236,10 +250,17 @@ function createCascadeEvent(
 function resolveDefinition(
   name: string,
   definition: ThemeValueDefinition,
-  definitions: ReadonlyMap<string, ThemeValueDefinition>,
-  customProperties: readonly CssVarDeclaration[],
-  stack: Set<string>,
-  depth: number,
+  {
+    definitions,
+    customProperties,
+    stack,
+    depth,
+  }: {
+    definitions: ReadonlyMap<string, ThemeValueDefinition>
+    customProperties: readonly CssVarDeclaration[]
+    stack: Set<string>
+    depth: number
+  },
 ): ResolvedThemeValue | null {
   if (depth >= MAX_ALIAS_DEPTH || stack.has(`theme:${name}`)) {
     return null
@@ -247,43 +268,48 @@ function resolveDefinition(
 
   const semanticValue = normalizeSemanticValue(definition.value)
   const direct = resolveTailwindColorValueImmediately(semanticValue)
-  if (direct) {
+
+  if (isNonEmptyString(direct)) {
     return {
       value: direct,
       ...(definition.source ? { source: definition.source } : {}),
     }
   }
 
-  const alias = EXACT_VAR_REGEX.exec(semanticValue)?.groups?.name
-  if (!alias) {
+  const alias = readAlias(semanticValue)
+
+  if (!isNonEmptyString(alias)) {
     return null
   }
 
   const nextStack = new Set(stack).add(`theme:${name}`)
+
   if (alias.startsWith('--color-')) {
     const targetName = alias.slice('--color-'.length)
     const target = definitions.get(targetName)
+
     return target
-      ? resolveDefinition(
-          targetName,
-          target,
+      ? resolveDefinition(targetName, target, {
           definitions,
           customProperties,
-          nextStack,
-          depth + 1,
-        )
+          stack: nextStack,
+          depth: depth + 1,
+        })
       : null
   }
 
   return definition.inline
-    ? resolveRegularProperty(
-        alias,
+    ? resolveRegularProperty(alias, {
         definitions,
         customProperties,
-        nextStack,
-        depth + 1,
-      )
+        stack: nextStack,
+        depth: depth + 1,
+      })
     : null
+}
+
+function readAlias(semanticValue: string) {
+  return EXACT_VAR_REGEX.exec(semanticValue)?.groups?.name
 }
 
 /**
@@ -291,62 +317,81 @@ function resolveDefinition(
  */
 function resolveRegularProperty(
   name: string,
-  definitions: ReadonlyMap<string, ThemeValueDefinition>,
-  customProperties: readonly CssVarDeclaration[],
-  stack: Set<string>,
-  depth: number,
+  {
+    definitions,
+    customProperties,
+    stack,
+    depth,
+  }: {
+    definitions: ReadonlyMap<string, ThemeValueDefinition>
+    customProperties: readonly CssVarDeclaration[]
+    stack: Set<string>
+    depth: number
+  },
 ): ResolvedThemeValue | null {
   if (depth >= MAX_ALIAS_DEPTH || stack.has(`property:${name}`)) {
     return null
   }
 
   const declaration = selectRegularProperty(name, customProperties)
+
   if (!declaration) {
     return null
   }
+
   const semanticValue = normalizeSemanticValue(declaration.value)
   const direct = resolveTailwindColorValueImmediately(semanticValue)
-  if (direct) {
-    return {
-      value: direct,
-      source: {
-        filePath: declaration.filePath,
-        range: {
-          start: declaration.nameRange.start,
-          end: declaration.valueRange.end,
-        },
-        value: declaration.value,
-        valueRange: declaration.valueRange,
-      },
-    }
+
+  if (isNonEmptyString(direct)) {
+    return resolvedProperty(direct, declaration)
   }
 
   const alias = EXACT_VAR_REGEX.exec(semanticValue)?.groups?.name
-  if (!alias) {
+
+  if (!isNonEmptyString(alias)) {
     return null
   }
+
   const nextStack = new Set(stack).add(`property:${name}`)
+
   if (alias.startsWith('--color-')) {
     const targetName = alias.slice('--color-'.length)
     const target = definitions.get(targetName)
+
     return target
-      ? resolveDefinition(
-          targetName,
-          target,
+      ? resolveDefinition(targetName, target, {
           definitions,
           customProperties,
-          nextStack,
-          depth + 1,
-        )
+          stack: nextStack,
+          depth: depth + 1,
+        })
       : null
   }
-  return resolveRegularProperty(
-    alias,
+
+  return resolveRegularProperty(alias, {
     definitions,
     customProperties,
-    nextStack,
-    depth + 1,
-  )
+    stack: nextStack,
+    depth: depth + 1,
+  })
+}
+
+function resolvedProperty(
+  direct: string,
+  declaration: CssVarDeclaration,
+): ResolvedThemeValue | null {
+  return {
+    value: direct,
+    source: {
+      filePath: declaration.filePath,
+      range: {
+        start: declaration.nameRange.start,
+        end: declaration.valueRange.end,
+      },
+      value: declaration.value,
+      valueRange: declaration.valueRange,
+    },
+  }
 }
 
 /**
@@ -359,6 +404,7 @@ function selectRegularProperty(
   const candidates = declarations.filter(
     declaration => declaration.name === name,
   )
+
   if (candidates.length === 0) {
     return null
   }
@@ -368,15 +414,19 @@ function selectRegularProperty(
       JSON.stringify([declaration.selectorContext, declaration.atRuleContext]),
     ),
   )
+
   if (contexts.size !== 1) {
     return null
   }
+
   let selected = candidates[0]
+
   for (const candidate of candidates) {
     if (!selected.isImportant || candidate.isImportant) {
       selected = candidate
     }
   }
+
   return selected
 }
 
@@ -390,6 +440,7 @@ function selectResolvedMode(
   if (mode !== 'auto') {
     return mode
   }
+
   return hasV4Signal ? 'v4' : 'v3'
 }
 

@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../../detection'
 import { findColorFunctions } from '../color-functions'
 import { findHexARGB, findHexRGBA } from '../hex'
@@ -58,11 +59,49 @@ export function findJsonDesignTokens(
   text: string,
   context?: StrategyContext,
 ): ColorMatch[] | Promise<ColorMatch[]> {
-  const mode = context?.designTokenJsonMode ?? 'token-values'
+  const mode = tokenMode(context)
+
   if (mode === 'off') {
     return []
   }
 
+  const matches: ColorMatch[] = collectJsonMatches(text, mode, context)
+
+  if (mode === 'token-values' || mode === 'all') {
+    const document = parseJsonDesignTokenDocument(text)
+
+    if (document) {
+      const externalFilePath = getExternalFilePath(context)
+
+      if (isNonEmptyString(externalFilePath)) {
+        return resolveDesignTokenColors(document, {
+          filePath: externalFilePath,
+          locateReference: context?.locateReference,
+          signal: context?.signal,
+          workspaceReadBudget: context?.workspaceReadBudget,
+        }).then(structuredMatches =>
+          dedupeMatches([...matches, ...structuredMatches]),
+        )
+      }
+
+      matches.push(
+        ...resolveLocalDesignTokenColors(document, context?.locateReference),
+      )
+    }
+  }
+
+  return dedupeMatches(matches)
+}
+
+function tokenMode(context: StrategyContext | undefined) {
+  return context?.designTokenJsonMode ?? 'token-values'
+}
+
+function collectJsonMatches(
+  text: string,
+  mode: 'token-values' | 'strings' | 'all',
+  context: StrategyContext | undefined,
+) {
   const matches: ColorMatch[] = []
   let pendingKey: string | undefined
   let pendingKeyHasDelimiter = false
@@ -70,6 +109,7 @@ export function findJsonDesignTokens(
   for (let index = 0; index < text.length; index++) {
     if (text[index] === '/') {
       const commentEnd = skipComment(text, index)
+
       if (commentEnd !== index) {
         index = commentEnd
         continue
@@ -83,7 +123,7 @@ export function findJsonDesignTokens(
       pendingKeyHasDelimiter = false
     }
 
-    if (pendingKey !== undefined && text[index] === ':') {
+    if (startsPropertyValue(pendingKey, text, index)) {
       pendingKeyHasDelimiter = true
     }
 
@@ -92,14 +132,12 @@ export function findJsonDesignTokens(
     }
 
     const token = readString(text, index)
+
     if (!token) {
       continue
     }
 
-    const nextIndex = skipWhitespace(text, token.end + 1)
-    const isKey = text[nextIndex] === ':'
-
-    if (isKey) {
+    if (text[skipWhitespace(text, token.end + 1)] === ':') {
       pendingKey = token.content
       pendingKeyHasDelimiter = false
       index = token.end
@@ -117,36 +155,24 @@ export function findJsonDesignTokens(
     index = token.end
   }
 
-  if (mode === 'token-values' || mode === 'all') {
-    const document = parseJsonDesignTokenDocument(text)
-    if (document) {
-      const externalFilePath = getExternalFilePath(context)
-      if (externalFilePath) {
-        return resolveDesignTokenColors(document, {
-          filePath: externalFilePath,
-          locateReference: context?.locateReference,
-          signal: context?.signal,
-          workspaceReadBudget: context?.workspaceReadBudget,
-        }).then(structuredMatches =>
-          dedupeMatches([...matches, ...structuredMatches]),
-        )
-      }
-      matches.push(
-        ...resolveLocalDesignTokenColors(document, context?.locateReference),
-      )
-    }
-  }
+  return matches
+}
 
-  return dedupeMatches(matches)
+function startsPropertyValue(
+  pendingKey: string | undefined,
+  text: string,
+  index: number,
+) {
+  return pendingKey !== undefined && text[index] === ':'
 }
 
 /**
  * Return the root path only when trusted cross-file resolution is enabled.
  */
 function getExternalFilePath(context?: StrategyContext): string | null {
-  return context?.resolveDesignTokensAcrossFiles &&
-    context.workspaceIsTrusted &&
-    context.filePath
+  return context?.resolveDesignTokensAcrossFiles === true &&
+    context.workspaceIsTrusted === true &&
+    isNonEmptyString(context.filePath)
     ? context.filePath
     : null
 }
@@ -221,11 +247,13 @@ function readString(text: string, start: number): JsonStringToken | null {
 function skipComment(text: string, start: number): number {
   if (text[start + 1] === '/') {
     const lineEnd = findLineEnd(text, start + 2)
+
     return lineEnd === -1 ? text.length : lineEnd
   }
 
   if (text[start + 1] === '*') {
     const blockEnd = text.indexOf('*/', start + 2)
+
     return blockEnd === -1 ? text.length : blockEnd + 1
   }
 
@@ -246,6 +274,7 @@ function findLineEnd(text: string, start: number): number {
   if (newline === -1) {
     return carriageReturn
   }
+
   if (carriageReturn === -1) {
     return newline
   }
@@ -262,9 +291,11 @@ function findLineEnd(text: string, start: number): number {
  */
 function skipWhitespace(text: string, start: number): number {
   let index = start
+
   while (/\s/u.test(text[index] ?? '')) {
     index++
   }
+
   return index
 }
 
@@ -325,7 +356,13 @@ function isTokenValueKey(key: string | undefined): boolean {
  */
 function decodeJsonString(raw: string): string {
   try {
-    return JSON.parse(`"${raw}"`) as string
+    const value: unknown = JSON.parse(`"${raw}"`)
+
+    if (typeof value === 'string') {
+      return value
+    }
+
+    throw new Error('Expected JSON string')
   } catch {
     return raw
   }
@@ -350,7 +387,7 @@ function findWholeStringColor(
     languageId: context?.languageId ?? 'json',
     namedColorMatchMode: 'always',
   }
-  const findHex = context?.useARGB ? findHexARGB : findHexRGBA
+  const findHex = context?.useARGB === true ? findHexARGB : findHexRGBA
 
   return [
     ...findHex(value, context),
@@ -378,6 +415,7 @@ function dedupeMatches(matches: ColorMatch[]): ColorMatch[] {
 
   for (const match of matches) {
     const key = `${match.start}:${match.end}:${match.color}`
+
     if (seen.has(key)) {
       continue
     }

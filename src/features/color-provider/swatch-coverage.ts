@@ -11,7 +11,7 @@ import { createDotMatcher, sameSwatch, swatchKey } from './swatch-color'
 interface Coverage {
   adjust?: ReturnType<typeof createSwatchAdjustment>
   version: number
-  excluded: Set<string>
+  excluded: SwatchRanges
   listeners: Set<() => void>
   notify?: ReturnType<typeof setTimeout>
   served: boolean
@@ -43,7 +43,7 @@ export function observeSwatches(
   const state: Coverage = documents.get(doc) ?? {
     version: doc.version,
     served: true,
-    excluded: new Set(),
+    excluded: new SwatchRanges(),
     listeners: new Set(),
   }
 
@@ -96,7 +96,7 @@ export function coordinateSwatches(
 
   if (state.version !== doc.version) {
     state.version = doc.version
-    state.excluded = new Set()
+    state.excluded = new SwatchRanges()
     state.served = false
   }
 
@@ -132,15 +132,12 @@ export function coordinateSwatches(
 const filtered = new WeakMap<
   ColorInformation[],
   {
-    excluded: ReadonlySet<string>
+    excluded: SwatchRanges
     result: ColorInformation[]
   }
 >()
 
-function filteredColors(
-  colors: ColorInformation[],
-  excluded: ReadonlySet<string>,
-) {
+function filteredColors(colors: ColorInformation[], excluded: SwatchRanges) {
   if (excluded.size === 0) {
     return colors
   }
@@ -151,7 +148,7 @@ function filteredColors(
     return cached.result
   }
 
-  const result = colors.filter(color => !excluded.has(swatchKey(color)))
+  const result = colors.filter(color => !excluded.has(color))
 
   filtered.set(colors, { excluded, result })
 
@@ -191,6 +188,29 @@ async function listRanges(doc: TextDocument, query: Query) {
   )
 }
 
+/** A single competing range can be checked without serializing every
+ * native range in the document. Keep exact keys for larger provider lists.
+ */
+class SwatchRanges {
+  public readonly keys = new Set<string>()
+  private first?: ColorInformation
+
+  public get size() {
+    return this.keys.size
+  }
+
+  public add(color: ColorInformation, key = swatchKey(color)) {
+    this.first ??= color
+    this.keys.add(key)
+  }
+
+  public has(color: ColorInformation) {
+    return this.size === 1 && this.first
+      ? sameSwatch(this.first, color)
+      : this.keys.has(swatchKey(color))
+  }
+}
+
 /** If our distinct ranges form a majority, every possible contiguous placement
  * covers index extra. Verify the whole block before relying on its position.
  */
@@ -215,23 +235,23 @@ function contributionStart(
 }
 
 function overlaps(ranges: ColorInformation[], query: Query, start: number) {
-  const external = new Set<string>()
+  const external = new SwatchRanges()
 
   for (let i = 0; i < ranges.length; i++) {
     if (i < start || i >= start + query.sent.length) {
-      external.add(swatchKey(ranges[i]))
+      external.add(ranges[i])
     }
   }
 
-  const next = new Set<string>()
+  const next = new SwatchRanges()
 
-  if (external.size > 0) {
-    for (const color of query.own) {
-      const key = swatchKey(color)
+  for (const color of query.own) {
+    if (next.size === external.size) {
+      break
+    }
 
-      if (external.has(key)) {
-        next.add(key)
-      }
+    if (external.has(color)) {
+      next.add(color)
     }
   }
 
@@ -241,9 +261,9 @@ function overlaps(ranges: ColorInformation[], query: Query, start: number) {
 function competingRanges(
   ranges: ColorInformation[],
   own: ColorInformation[],
-  excluded: Set<string>,
+  excluded: SwatchRanges,
 ) {
-  const next = new Set<string>()
+  const next = new SwatchRanges()
 
   if (own.length === 0) {
     return next
@@ -256,7 +276,7 @@ function competingRanges(
   for (const color of own) {
     const key = swatchKey(color)
 
-    remaining.set(key, excluded.has(key) ? 0 : 1)
+    remaining.set(key, excluded.keys.has(key) ? 0 : 1)
   }
 
   for (const color of ranges) {
@@ -264,7 +284,7 @@ function competingRanges(
     const count = remaining.get(key)
 
     if (count === 0) {
-      next.add(key)
+      next.add(color, key)
     } else if (count === 1) {
       remaining.set(key, 0)
     }
@@ -301,7 +321,7 @@ function resolveCoverage(
 
   if (
     next.size === state.excluded.size &&
-    [...next].every(key => state.excluded.has(key))
+    [...next.keys].every(key => state.excluded.keys.has(key))
   ) {
     return ranges
   }
@@ -451,30 +471,62 @@ export async function coveredMatches(
       return undefined
     }
 
-    const visible = new Map<string, Color[]>()
-
-    for (const { range, color } of ranges.slice(0, limit)) {
-      const key = `${doc.offsetAt(range.start)}:${doc.offsetAt(range.end)}`
-      const colors = visible.get(key)
-
-      if (colors) {
-        colors.push(color)
-      } else {
-        visible.set(key, [color])
-      }
-    }
-
+    const visible = visibleEnds(doc, ranges.slice(0, limit))
     const covers = createDotMatcher()
 
     return new Set(
       matches.filter(({ start, end, color }) => {
-        const colors = visible.get(`${start}:${end}`)
+        const ends = visible.get(start)
 
-        return colors !== undefined && covers(color, colors)
+        if (ends instanceof Map) {
+          const colors = ends.get(end)
+
+          return colors !== undefined && covers(color, colors)
+        }
+
+        return ends?.end === end && covers(color, ends.colors)
       }),
     )
   } finally {
     clearTimeout(timer)
     clearTimeout(timeout)
   }
+}
+
+/** Allocate a nested map only when providers disagree on the end of a range. */
+function visibleEnds(doc: TextDocument, colors: ColorInformation[]) {
+  const visible = new Map<
+    number,
+    { end: number; colors: Color[] } | Map<number, Color[]>
+  >()
+
+  for (const { range, color } of colors) {
+    const start = doc.offsetAt(range.start)
+    const end = doc.offsetAt(range.end)
+    const previous = visible.get(start)
+
+    if (previous === undefined) {
+      visible.set(start, { end, colors: [color] })
+    } else if (previous instanceof Map) {
+      const existing = previous.get(end)
+
+      if (existing) {
+        existing.push(color)
+      } else {
+        previous.set(end, [color])
+      }
+    } else if (previous.end === end) {
+      previous.colors.push(color)
+    } else {
+      visible.set(
+        start,
+        new Map([
+          [previous.end, previous.colors],
+          [end, [color]],
+        ]),
+      )
+    }
+  }
+
+  return visible
 }

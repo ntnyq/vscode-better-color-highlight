@@ -17,7 +17,7 @@ function ranges(text: string) {
   }))
 }
 
-describe(findTailwindThemeColors, () => {
+describe('findTailwindThemeColors', () => {
   it.each([
     ['0.5', 0.005],
     ['.5', 0.005],
@@ -48,7 +48,7 @@ describe(findTailwindThemeColors, () => {
           prefix: 'bg',
           start: 0,
           variants: ['dark'],
-        }),
+        }) as unknown,
       },
     ])
     expect(findTailwindThemeColors(text)).toStrictEqual(
@@ -231,7 +231,10 @@ describe(findTailwindThemeColors, () => {
     const text = String.raw`bg-[#50d71e] text-[oklch(70%_0.2_40)] border-[color(display-p3_1_0_0)] fill-[rebecca\_purple]`
 
     expect(
-      ranges(text).map(({ kind, value }) => ({ kind, value })),
+      ranges(text).map(({ kind, value }) => ({
+        kind,
+        value,
+      })),
     ).toStrictEqual([
       { kind: 'arbitrary', value: '#50d71e' },
       { kind: 'arbitrary', value: 'oklch(70% 0.2 40)' },
@@ -452,7 +455,9 @@ describe(findTailwindThemeColors, () => {
       expect.objectContaining({
         color: 'rgba(80, 215, 30, 0.5)',
       }),
-      expect.objectContaining({ color: expect.stringMatching(/^rgb\(/u) }),
+      expect.objectContaining({
+        color: expect.stringMatching(/^rgb\(/u) as unknown,
+      }),
       expect.objectContaining({ color: 'rgb(80, 215, 30)' }),
       expect.objectContaining({ color: 'rgba(80, 215, 30, 0.31)' }),
     ])
@@ -532,6 +537,7 @@ describe(findTailwindThemeColors, () => {
 
   it('keeps opacity and ranges separate for repeated arbitrary colors', () => {
     const text = 'bg-[#fff]/50 text-[#fff] hover:border-[#fff]/25'
+
     expect(
       findTailwindThemeColors(text).map(({ start, end, color }) => [
         text.slice(start, end),

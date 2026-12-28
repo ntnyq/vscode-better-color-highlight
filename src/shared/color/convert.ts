@@ -1,3 +1,4 @@
+import { mapChannels } from './map-channels'
 /**
  * Pure color conversion utilities.
  * No external dependencies. All functions clamp values to valid ranges.
@@ -106,6 +107,7 @@ export function hexARGBToRgb(
     const r = Number.parseInt(`${clean[1]}${clean[1]}`, 16)
     const g = Number.parseInt(`${clean[2]}${clean[2]}`, 16)
     const b = Number.parseInt(`${clean[3]}${clean[3]}`, 16)
+
     return {
       r: clamp(r, 0, 255),
       g: clamp(g, 0, 255),
@@ -119,6 +121,7 @@ export function hexARGBToRgb(
     const r = Number.parseInt(clean.slice(2, 4), 16)
     const g = Number.parseInt(clean.slice(4, 6), 16)
     const b = Number.parseInt(clean.slice(6, 8), 16)
+
     return {
       r: clamp(r, 0, 255),
       g: clamp(g, 0, 255),
@@ -139,6 +142,7 @@ export function hexARGBToRgb(
  */
 function hue2rgb(p: number, q: number, t: number): number {
   let tt = t
+
   if (tt < 0) {
     tt += 1
   }
@@ -170,16 +174,23 @@ function hue2rgb(p: number, q: number, t: number): number {
  * @returns Tuple of [r, g, b] in [0, 255]
  */
 export function hslToRgb(
-  h: number,
-  s: number,
-  l: number,
+  initialH: number,
+  initialS: number,
+  initialL: number,
 ): [number, number, number] {
+  let l = initialL
+
+  let s = initialS
+
+  let h = initialH
+
   h = ((h % 360) + 360) % 360
   s = clamp(s, 0, 1)
   l = clamp(l, 0, 1)
 
   if (s === 0) {
     const v = Math.round(l * 255)
+
     return [v, v, v]
   }
 
@@ -201,10 +212,16 @@ export function hslToRgb(
  * @returns Tuple of [r, g, b] in [0, 255]
  */
 export function hwbToRgb(
-  h: number,
-  w: number,
-  b: number,
+  initialH: number,
+  initialW: number,
+  initialB: number,
 ): [number, number, number] {
+  let b = initialB
+
+  let w = initialW
+
+  let h = initialH
+
   h = ((h % 360) + 360) % 360
   w = clamp(w, 0, 1)
   b = clamp(b, 0, 1)
@@ -212,6 +229,7 @@ export function hwbToRgb(
   // If whiteness + blackness >= 1, result is a shade of gray
   if (w + b >= 1) {
     const gray = Math.round((w / (w + b)) * 255)
+
     return [gray, gray, gray]
   }
 
@@ -258,6 +276,7 @@ function srgbToLinear(c: number): number {
 function rec2020ToLinear(c: number): number {
   const alpha = 1.09929682680944
   const beta = 0.018053968510807
+
   return c < beta * 4.5 ? c / 4.5 : ((c + alpha - 1) / alpha) ** (1 / 0.45)
 }
 
@@ -371,6 +390,7 @@ const D50_REFERENCE_WHITE = [0.964295676, 1, 0.825104603] as const
  */
 function labFInv(t: number): number {
   const delta = 6 / 29
+
   return t > delta ? t ** 3 : 3 * delta * delta * (t - 4 / 29)
 }
 
@@ -382,19 +402,22 @@ function labFInv(t: number): number {
  * @returns Tuple of [r, g, b] in [0, 255]
  */
 export function labToRgb(
-  L: number,
+  initialL: number,
   a: number,
   b: number,
 ): [number, number, number] {
+  let L = initialL
+
   L = clamp(L, 0, 100)
 
   const fy = (L + 16) / 116
   const fx = fy + a / 500
   const fz = fy - b / 200
-  const [x, y, z] = D50_REFERENCE_WHITE.map((white, index) => {
+  const [x, y, z] = mapChannels(D50_REFERENCE_WHITE, (white, index) => {
     const coordinate = [fx, fy, fz][index]
+
     return white * labFInv(coordinate)
-  }) as [number, number, number]
+  })
 
   return xyzD65ToRgb(...adaptD50ToD65(x, y, z))
 }
@@ -413,6 +436,7 @@ export function lchToRgb(
 ): [number, number, number] {
   const a = C * Math.cos(degToRad(H))
   const b = C * Math.sin(degToRad(H))
+
   return labToRgb(L, a, b)
 }
 
@@ -424,10 +448,12 @@ export function lchToRgb(
  * @returns Tuple of [r, g, b] in [0, 255]
  */
 export function oklabToRgb(
-  L: number,
+  initialL: number,
   a: number,
   b: number,
 ): [number, number, number] {
+  let L = initialL
+
   L = clamp(L, 0, 1)
 
   const lPrime = L + 0.3963377774 * a + 0.2158037573 * b
@@ -439,7 +465,7 @@ export function oklabToRgb(
   const s = sPrime ** 3
 
   // OKLab to linear sRGB
-  const rl = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+  const rl = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
   const gl = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
   const bl = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
 
@@ -464,8 +490,39 @@ export function oklchToRgb(
 ): [number, number, number] {
   const a = C * Math.cos(degToRad(H))
   const b = C * Math.sin(degToRad(H))
+
   return oklabToRgb(L, a, b)
 }
+
+const SRGB_TO_XYZ: Matrix3x3 = [
+  [0.4123908, 0.35758434, 0.18048079],
+  [0.212639, 0.71516868, 0.07219232],
+  [0.01933082, 0.11919478, 0.95053215],
+]
+
+const DISPLAY_P3_TO_XYZ: Matrix3x3 = [
+  [0.48657095, 0.26566769, 0.19821729],
+  [0.22897456, 0.69173852, 0.07928691],
+  [0, 0.04511338, 1.04394437],
+]
+
+const A98_TO_XYZ: Matrix3x3 = [
+  [0.5767309, 0.185554, 0.1881852],
+  [0.2973769, 0.6273491, 0.0752741],
+  [0.0270343, 0.0706872, 0.9911085],
+]
+
+const PROPHOTO_TO_XYZ: Matrix3x3 = [
+  [0.7976749, 0.1351917, 0.0313534],
+  [0.2880402, 0.7118741, 0.0000857],
+  [0, 0, 0.82521],
+]
+
+const REC2020_TO_XYZ: Matrix3x3 = [
+  [0.63695805, 0.1446169, 0.16888098],
+  [0.26270021, 0.67799807, 0.05930172],
+  [0, 0.02807269, 1.06098506],
+]
 
 /**
  * Convert CSS color() space values to sRGB.
@@ -485,74 +542,45 @@ export function colorSpaceToRgb(
 ): [number, number, number] | [null, null, null] {
   switch (space.toLowerCase()) {
     case 'srgb': {
-      return xyzD65ToRgb(
-        ...multiplyMatrixAndVector(
-          [
-            [0.4123908, 0.35758434, 0.18048079],
-            [0.212639, 0.71516868, 0.07219232],
-            [0.01933082, 0.11919478, 0.95053215],
-          ],
-          [srgbToLinear(c1), srgbToLinear(c2), srgbToLinear(c3)],
-        ),
-      )
+      return convertWideGamut(c1, c2, c3)
     }
     case 'srgb-linear': {
-      return xyzD65ToRgb(
-        ...multiplyMatrixAndVector(
-          [
-            [0.4123908, 0.35758434, 0.18048079],
-            [0.212639, 0.71516868, 0.07219232],
-            [0.01933082, 0.11919478, 0.95053215],
-          ],
-          [c1, c2, c3],
-        ),
-      )
+      return xyzD65ToRgb(...multiplyMatrixAndVector(SRGB_TO_XYZ, [c1, c2, c3]))
     }
     case 'display-p3': {
       return xyzD65ToRgb(
-        ...multiplyMatrixAndVector(
-          [
-            [0.48657095, 0.26566769, 0.19821729],
-            [0.22897456, 0.69173852, 0.07928691],
-            [0, 0.04511338, 1.04394437],
-          ],
-          [srgbToLinear(c1), srgbToLinear(c2), srgbToLinear(c3)],
-        ),
+        ...multiplyMatrixAndVector(DISPLAY_P3_TO_XYZ, [
+          srgbToLinear(c1),
+          srgbToLinear(c2),
+          srgbToLinear(c3),
+        ]),
       )
     }
     case 'a98-rgb': {
       return xyzD65ToRgb(
-        ...multiplyMatrixAndVector(
-          [
-            [0.5767309, 0.185554, 0.1881852],
-            [0.2973769, 0.6273491, 0.0752741],
-            [0.0270343, 0.0706872, 0.9911085],
-          ],
-          [a98RgbToLinear(c1), a98RgbToLinear(c2), a98RgbToLinear(c3)],
-        ),
+        ...multiplyMatrixAndVector(A98_TO_XYZ, [
+          a98RgbToLinear(c1),
+          a98RgbToLinear(c2),
+          a98RgbToLinear(c3),
+        ]),
       )
     }
     case 'prophoto-rgb': {
-      const [x, y, z] = multiplyMatrixAndVector(
-        [
-          [0.7976749, 0.1351917, 0.0313534],
-          [0.2880402, 0.7118741, 0.0000857],
-          [0, 0, 0.82521],
-        ],
-        [prophotoToLinear(c1), prophotoToLinear(c2), prophotoToLinear(c3)],
-      )
+      const [x, y, z] = multiplyMatrixAndVector(PROPHOTO_TO_XYZ, [
+        prophotoToLinear(c1),
+        prophotoToLinear(c2),
+        prophotoToLinear(c3),
+      ])
+
       return xyzD65ToRgb(...adaptD50ToD65(x, y, z))
     }
     case 'rec2020': {
       return xyzD65ToRgb(
-        ...multiplyMatrixAndVector(
-          [
-            [0.63695805, 0.1446169, 0.16888098],
-            [0.26270021, 0.67799807, 0.05930172],
-            [0, 0.02807269, 1.06098506],
-          ],
-          [rec2020ToLinear(c1), rec2020ToLinear(c2), rec2020ToLinear(c3)],
-        ),
+        ...multiplyMatrixAndVector(REC2020_TO_XYZ, [
+          rec2020ToLinear(c1),
+          rec2020ToLinear(c2),
+          rec2020ToLinear(c3),
+        ]),
       )
     }
     case 'xyz':
@@ -568,6 +596,20 @@ export function colorSpaceToRgb(
   }
 }
 
+function convertWideGamut(
+  c1: number,
+  c2: number,
+  c3: number,
+): [number, number, number] | [null, null, null] {
+  return xyzD65ToRgb(
+    ...multiplyMatrixAndVector(SRGB_TO_XYZ, [
+      srgbToLinear(c1),
+      srgbToLinear(c2),
+      srgbToLinear(c3),
+    ]),
+  )
+}
+
 /**
  * Format RGB values as a CSS color string.
  * Uses rgba() if alpha is provided and < 1, otherwise rgb().
@@ -577,7 +619,20 @@ export function colorSpaceToRgb(
  * @param a - Optional alpha value [0, 1]
  * @returns A CSS rgb() or rgba() string
  */
-export function rgbString(r: number, g: number, b: number, a?: number): string {
+export function rgbString(
+  initialR: number,
+  initialG: number,
+  initialB: number,
+  initialA?: number,
+): string {
+  let a = initialA
+
+  let b = initialB
+
+  let g = initialG
+
+  let r = initialR
+
   r = clamp(Math.round(r), 0, 255)
   g = clamp(Math.round(g), 0, 255)
   b = clamp(Math.round(b), 0, 255)

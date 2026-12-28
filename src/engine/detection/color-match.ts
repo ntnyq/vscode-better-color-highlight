@@ -14,8 +14,11 @@ export function arbitrateColorMatches(
   matches: readonly ColorMatch[],
 ): ColorMatch[] {
   const candidates = matches
-    .map((match, index) => ({ index, match }))
-    .sort(
+    .map((match, index) => ({
+      index,
+      match,
+    }))
+    .toSorted(
       (left, right) =>
         left.match.start - right.match.start ||
         right.match.end - left.match.end ||
@@ -82,7 +85,8 @@ export function groupByColor(matches: readonly ColorMatch[]): ColorMatchGroup {
 
   for (const match of matches) {
     const { color } = match
-    if (!groups[color]) {
+
+    if (!Object.hasOwn(groups, color)) {
       groups[color] = []
     }
 
@@ -117,7 +121,8 @@ export function groupColorMatchesWithinLimits(
     }
 
     const group = groups[match.color]
-    if (group) {
+
+    if (Object.hasOwn(groups, match.color)) {
       group.push(match)
       matchCount++
       continue
@@ -133,5 +138,9 @@ export function groupColorMatchesWithinLimits(
     matchCount++
   }
 
-  return { groups, matchCount, truncated }
+  return {
+    groups,
+    matchCount,
+    truncated,
+  }
 }

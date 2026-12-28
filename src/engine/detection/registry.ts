@@ -1,5 +1,6 @@
 import type { NestedScopedConfigs } from '../../meta'
 import { STYLE_LANGUAGES } from '../../shared/constants'
+import { isNonEmptyString } from '../../shared/guards'
 import {
   findHexRGBA,
   findHexARGB,
@@ -83,7 +84,7 @@ function isJsonLanguage(languageId: string, filePath?: string): boolean {
   return (
     languageId === 'json' ||
     languageId === 'jsonc' ||
-    Boolean(filePath && /\.tokens(?:$|[?#])/iu.test(filePath))
+    (isNonEmptyString(filePath) && /\.tokens(?:$|[?#])/iu.test(filePath))
   )
 }
 
@@ -153,67 +154,19 @@ export function getStrategies(
   filePath?: string,
 ): ColorDetector[] {
   const isJsonLang = isJsonLanguage(languageId, filePath)
+
   if (isYamlLanguage(languageId)) {
     const strategies =
       config.designTokenJsonMode === 'off' ? [] : [findYamlDesignTokens]
+
     if (config.matchAnsiEscapeCodes) {
       strategies.push(findAnsiSgrColors)
     }
+
     return strategies
   }
-  const strategies = getDirectColorStrategies(config, isJsonLang)
 
-  // Named colors: for style languages or when explicitly enabled
-  const isStyleLang = STYLE_LANGUAGES.has(languageId)
-  if (
-    config.namedColorMatchMode !== 'never' &&
-    (isStyleLang || config.matchWords)
-  ) {
-    strategies.push(findNamedColors)
-  }
-
-  // Bare RGB triplets
-  if (
-    !isJsonLang &&
-    config.matchRgbWithNoFunction &&
-    isLanguageMatch(languageId, config.rgbWithNoFunctionLanguages)
-  ) {
-    strategies.push(findRgbNoFunction)
-  }
-
-  // Bare HSL triplets
-  if (
-    !isJsonLang &&
-    config.matchHslWithNoFunction &&
-    isLanguageMatch(languageId, config.hslWithNoFunctionLanguages)
-  ) {
-    strategies.push(findHslNoFunction)
-  }
-
-  // Variable strategies: language-specific
-  if (languageId === 'css' || languageId === 'scss') {
-    strategies.push(findCssVars)
-  }
-
-  if (languageId === 'less') {
-    strategies.push(findCssVars, findLessVars)
-  }
-
-  if (languageId === 'scss') {
-    strategies.push(findScssVars)
-  }
-
-  if (languageId === 'stylus' || languageId === 'styl') {
-    strategies.push(findStylusVars)
-  }
-
-  if (languageId === 'dart') {
-    strategies.push(findDartColors)
-  }
-
-  if (languageId === 'kotlin') {
-    strategies.push(findComposeArgbHexColors)
-  }
+  const strategies = selectStrategies(config, isJsonLang, languageId)
 
   if (languageId === 'kotlin' || languageId === 'java') {
     strategies.push(findAndroidColors)
@@ -232,6 +185,95 @@ export function getStrategies(
   }
 
   return strategies
+}
+
+function selectStrategies(
+  config: StrategyRegistryConfig,
+  isJsonLang: boolean,
+  languageId: string,
+) {
+  const strategies = getDirectColorStrategies(config, isJsonLang)
+
+  // Named colors: for style languages or when explicitly enabled
+  const isStyleLang = STYLE_LANGUAGES.has(languageId)
+
+  if (enableNamedColors(config, isStyleLang)) {
+    strategies.push(findNamedColors)
+  }
+
+  // Bare RGB triplets
+  if (enableBareRgb(isJsonLang, config, languageId)) {
+    strategies.push(findRgbNoFunction)
+  }
+
+  // Bare HSL triplets
+  if (enableBareHsl(isJsonLang, config, languageId)) {
+    strategies.push(findHslNoFunction)
+  }
+
+  // Variable strategies: language-specific
+  if (['css', 'scss'].includes(languageId)) {
+    strategies.push(findCssVars)
+  }
+
+  if (languageId === 'less') {
+    strategies.push(findCssVars, findLessVars)
+  }
+
+  if (languageId === 'scss') {
+    strategies.push(findScssVars)
+  }
+
+  if (isStylus(languageId)) {
+    strategies.push(findStylusVars)
+  }
+
+  if (languageId === 'dart') {
+    strategies.push(findDartColors)
+  }
+
+  if (languageId === 'kotlin') {
+    strategies.push(findComposeArgbHexColors)
+  }
+
+  return strategies
+}
+
+function isStylus(languageId: string) {
+  return languageId === 'stylus' || languageId === 'styl'
+}
+
+function enableNamedColors(
+  config: StrategyRegistryConfig,
+  isStyleLang: boolean,
+) {
+  return (
+    config.namedColorMatchMode !== 'never' && (isStyleLang || config.matchWords)
+  )
+}
+
+function enableBareHsl(
+  isJsonLang: boolean,
+  config: StrategyRegistryConfig,
+  languageId: string,
+) {
+  return (
+    !isJsonLang &&
+    config.matchHslWithNoFunction &&
+    isLanguageMatch(languageId, config.hslWithNoFunctionLanguages)
+  )
+}
+
+function enableBareRgb(
+  isJsonLang: boolean,
+  config: StrategyRegistryConfig,
+  languageId: string,
+) {
+  return (
+    !isJsonLang &&
+    config.matchRgbWithNoFunction &&
+    isLanguageMatch(languageId, config.rgbWithNoFunctionLanguages)
+  )
 }
 
 /**

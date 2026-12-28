@@ -41,8 +41,9 @@ const CSS_DECLARATION_HEAD_REGEX =
  */
 function buildNamedColorRegex(): RegExp {
   const names = [...NAMED_COLORS.keys()]
-    .sort((a, b) => b.length - a.length)
+    .toSorted((a, b) => b.length - a.length)
     .join('|')
+
   return new RegExp(`(^|[^-\\w$@#])(\\b(?:${names})\\b)(?!-)`, 'giu')
 }
 
@@ -65,29 +66,31 @@ export function findNamedColors(
       : EMPTY_DART_COLOR_COMPONENT_NAME_STARTS
 
   for (const m of text.matchAll(NAMED_COLOR_REGEX)) {
-    const prefix = m[1] ?? ''
+    const prefix = m.at(1) ?? ''
     const name = m[2]
 
     const rgb = NAMED_COLORS.get(name.toLowerCase())
+
     if (!rgb) {
       continue
     }
 
-    const start = (m.index ?? 0) + prefix.length
+    const start = m.index + prefix.length
     const end = start + name.length
+
     // The CSS tangent function is not the named color, even when its outer
     // expression is invalid or incomplete and cannot own the source range.
     if (name.toLowerCase() === 'tan' && text[end] === '(') {
       continue
     }
+
     if (
-      !isNamedColorAllowed(
-        text,
+      !isNamedColorAllowed(text, {
         start,
         end,
         context,
         dartColorComponentNameStarts,
-      )
+      })
     ) {
       continue
     }
@@ -112,10 +115,17 @@ export function findNamedColors(
  */
 function isNamedColorAllowed(
   text: string,
-  start: number,
-  end: number,
-  context?: StrategyContext,
-  dartColorComponentNameStarts: ReadonlySet<number> = EMPTY_DART_COLOR_COMPONENT_NAME_STARTS,
+  {
+    start,
+    end,
+    context,
+    dartColorComponentNameStarts = EMPTY_DART_COLOR_COMPONENT_NAME_STARTS,
+  }: {
+    start: number
+    end: number
+    context?: StrategyContext
+    dartColorComponentNameStarts?: ReadonlySet<number>
+  },
 ): boolean {
   if (
     context?.languageId === 'dart' &&
@@ -126,20 +136,36 @@ function isNamedColorAllowed(
 
   const isCssLike = context && CSS_LIKE_LANGUAGES.has(context.languageId)
   const isStylusLike = context && STYLUS_LIKE_LANGUAGES.has(context.languageId)
-  const isStyleLike = isCssLike || isStylusLike
+  const isStyleLike = isCssLike === true || isStylusLike
 
-  if (context?.namedColorMatchMode === 'always' && !isStyleLike) {
+  if (matchesAllWords(context, isStyleLike)) {
     return true
   }
 
-  if (!isStyleLike) {
+  if (isStyleLike !== true) {
     return true
   }
 
+  return matchesStyleValue(text, start, end, context)
+}
+
+function matchesStyleValue(
+  text: string,
+  start: number,
+  end: number,
+  context: StrategyContext,
+): boolean {
   return (
     isStandaloneNamedColorValue(text, start, end) ||
     isInStyleDeclarationValue(text, start, context.languageId)
   )
+}
+
+function matchesAllWords(
+  context: StrategyContext | undefined,
+  isStyleLike: boolean | undefined,
+) {
+  return context?.namedColorMatchMode === 'always' && isStyleLike !== true
 }
 
 /**

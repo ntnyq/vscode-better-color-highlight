@@ -24,6 +24,7 @@ export function formatDartColor(
   sourceText: string,
 ): string | null {
   const source = parseDartColorSource(sourceText)
+
   if (!source || source.kind === 'material') {
     return null
   }
@@ -44,6 +45,7 @@ export function formatDartColorWithAlphaDelta(
   sourceText: string,
 ): string | null {
   const source = parseDartColorSource(sourceText)
+
   if (!source || source.kind === 'material') {
     return null
   }
@@ -80,6 +82,7 @@ function formatParsedDartColor(
       const colorSpace = source.hasExplicitSrgbColorSpace
         ? ', colorSpace: ColorSpace.sRGB'
         : ''
+
       return (
         'Color.from(' +
         `alpha: ${formatNormalizedComponent(color.a)}, ` +
@@ -92,6 +95,8 @@ function formatParsedDartColor(
       return null
     }
   }
+
+  throw new Error('Unsupported color format')
 }
 
 /**
@@ -113,5 +118,6 @@ function toHexByte(value: number): string {
  */
 function formatNormalizedComponent(value: number): string {
   const normalized = Math.min(Math.max(value, 0), 1)
+
   return String(Number(normalized.toPrecision(15)))
 }

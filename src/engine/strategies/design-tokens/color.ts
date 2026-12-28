@@ -9,6 +9,7 @@ import {
   oklchToRgb,
   rgbString,
 } from '../../../shared/color/convert'
+import { isNonEmptyString } from '../../../shared/guards'
 import type { DtcgColorComponent, DtcgColorValue } from './types'
 
 /**
@@ -43,6 +44,7 @@ export function resolveDtcgColor(value: unknown): string | null {
   }
 
   const alpha = value.alpha ?? 1
+
   if (!isBoundedNumber(alpha, 0, 1)) {
     return null
   }
@@ -55,17 +57,19 @@ export function resolveDtcgColor(value: unknown): string | null {
     return null
   }
 
-  if (value.components.includes('none')) {
+  if (!value.components.every(component => typeof component === 'number')) {
     const validationComponents = value.components.map(component =>
       component === 'none' ? 0 : component,
     )
+
     return convertComponents(value.colorSpace, validationComponents)
       ? resolveHexFallback(value.hex, alpha)
       : null
   }
 
-  const components = value.components as readonly number[]
+  const components = value.components
   const rgb = convertComponents(value.colorSpace, components)
+
   return rgb ? rgbString(...rgb, alpha) : null
 }
 
@@ -107,7 +111,9 @@ function convertComponents(
     if (!components.every(component => isBoundedNumber(component, 0, 1))) {
       return null
     }
+
     const rgb = colorSpaceToRgb(colorSpace, first, second, third)
+
     return rgb[0] === null ? null : rgb
   }
 
@@ -221,11 +227,12 @@ function resolveHexFallback(
   hex: string | undefined,
   alpha: number,
 ): string | null {
-  if (!hex || !SIX_DIGIT_HEX_REGEX.test(hex)) {
+  if (!isNonEmptyString(hex) || !SIX_DIGIT_HEX_REGEX.test(hex)) {
     return null
   }
 
   const rgb = hexToRgb(hex)
+
   return rgb ? rgbString(rgb.r, rgb.g, rgb.b, alpha) : null
 }
 

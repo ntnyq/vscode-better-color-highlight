@@ -10,3 +10,12 @@ export function isCancelled(signal?: {
 }) {
   return signal?.isCancellationRequested === true
 }
+
+export function isMember<T extends string>(
+  values: ReadonlySet<T>,
+  value: string,
+): value is T {
+  const strings: ReadonlySet<string> = values
+
+  return strings.has(value)
+}

@@ -8,6 +8,7 @@ import {
   findAndroidColors,
   parseAndroidColor,
 } from '../../../src/engine/strategies/android-colors'
+import { requireValue } from '../../require-value'
 
 const SPACES = ['Srgb', 'LinearSrgb', 'DisplayP3'] as const
 const QUALIFIERS = ['', 'androidx.compose.ui.graphics.colorspace.'] as const
@@ -45,6 +46,7 @@ describe('compose explicit static RGB spaces', () => {
     ['Color(1f, 0f, 0f, .5f, ColorSpaces.DisplayP3)', 'rgba(255, 0, 0, 0.5)'],
   ])('previews converted sRGB channels for %s', (source, expected) => {
     const prefix = '// 🎨\r\nval brand = '
+
     expect(
       findAndroidColors(prefix + source, { languageId: 'kotlin' }),
     ).toStrictEqual([
@@ -61,40 +63,45 @@ describe('compose explicit static RGB spaces', () => {
     ).toBe('android-color')
   })
 
-  describe.each(SPACES)('space %s', space => {
-    describe.each(QUALIFIERS)('qualifier %j', qualifier => {
-      const spaceSource = `${qualifier}ColorSpaces.${space}`
+  describe.each(
+    SPACES.flatMap(space =>
+      QUALIFIERS.map(qualifier => ({
+        space,
+        qualifier,
+      })),
+    ),
+  )('space $space qualifier $qualifier', ({ space, qualifier }) => {
+    const spaceSource = `${qualifier}ColorSpaces.${space}`
 
-      it.each([
-        `Color(.2f, .4f, .6f, .7f, ${spaceSource})`,
-        `androidx.compose.ui.graphics.Color(.2f, .4f, .6f, colorSpace = ${spaceSource})`,
-        `Color(colorSpace = ${spaceSource}, blue = .6F, red = .2F, green = .4F,)`,
-        `Color.hsl(210f, .5f, .4f, colorSpace = ${spaceSource})`,
-        `Color.hsv(value = .6f, colorSpace = ${spaceSource}, saturation = .5f, hue = 210f)`,
-      ])('round-trips picker edits in the original space: %s', source => {
-        const parsed = parseAndroidColor(source)
-        expect(parsed).not.toBeNull()
-        // Non-primary channels catch conversions that confuse source and sRGB.
-        for (const next of [
-          { r: 23, g: 127, b: 231, a: 0.4 },
-          { r: 0, g: 255, b: 0, a: 1 },
-          { r: 0, g: 0, b: 0, a: 0 },
-          { r: 255, g: 255, b: 255, a: 1 },
-        ]) {
-          const replacement = formatColorForSource(
-            next,
-            source,
-            'android-color',
-          )
-          expect(replacement).toContain(spaceSource)
-          const roundTrip = parseAndroidColor(replacement ?? '')?.color
-          expect(roundTrip).toBeDefined()
-          expect(roundTrip?.r).toBeCloseTo(next.r, 2)
-          expect(roundTrip?.g).toBeCloseTo(next.g, 2)
-          expect(roundTrip?.b).toBeCloseTo(next.b, 2)
-          expect(roundTrip?.a).toBeCloseTo(next.a, 6)
-        }
-      })
+    it.each([
+      `Color(.2f, .4f, .6f, .7f, ${spaceSource})`,
+      `androidx.compose.ui.graphics.Color(.2f, .4f, .6f, colorSpace = ${spaceSource})`,
+      `Color(colorSpace = ${spaceSource}, blue = .6F, red = .2F, green = .4F,)`,
+      `Color.hsl(210f, .5f, .4f, colorSpace = ${spaceSource})`,
+      `Color.hsv(value = .6f, colorSpace = ${spaceSource}, saturation = .5f, hue = 210f)`,
+    ])('round-trips picker edits in the original space: %s', source => {
+      const parsed = parseAndroidColor(source)
+
+      expect(parsed).not.toBeNull()
+
+      // Non-primary channels catch conversions that confuse source and sRGB.
+      for (const next of [
+        { r: 23, g: 127, b: 231, a: 0.4 },
+        { r: 0, g: 255, b: 0, a: 1 },
+        { r: 0, g: 0, b: 0, a: 0 },
+        { r: 255, g: 255, b: 255, a: 1 },
+      ]) {
+        const replacement = formatColorForSource(next, source, 'android-color')
+
+        expect(replacement).toContain(spaceSource)
+        const roundTrip = parseAndroidColor(requireValue(replacement))?.color
+
+        expect(roundTrip).toBeDefined()
+        expect(roundTrip?.r).toBeCloseTo(next.r, 2)
+        expect(roundTrip?.g).toBeCloseTo(next.g, 2)
+        expect(roundTrip?.b).toBeCloseTo(next.b, 2)
+        expect(roundTrip?.a).toBeCloseTo(next.a, 6)
+      }
     })
   })
 
@@ -145,6 +152,7 @@ describe('compose explicit static RGB spaces', () => {
     'requires Kotlin: %s',
     languageId => {
       const source = 'Color(1f, 0f, 0f, colorSpace = ColorSpaces.DisplayP3)'
+
       expect(findAndroidColors(source, { languageId })).toStrictEqual([])
       expect(parseAndroidColor(source, languageId)).toBeNull()
       expect(
@@ -166,9 +174,10 @@ describe('compose explicit static RGB spaces', () => {
         source,
         'android-color',
       )
+
       expect(replacement).toBe(expected)
       expect(parseAndroidColor(source)?.color.g).toBeLessThan(0)
-      expect(parseAndroidColor(replacement ?? '')?.color.a).toBe(0.9)
+      expect(parseAndroidColor(requireValue(replacement))?.color.a).toBe(0.9)
     },
   )
 
@@ -199,6 +208,7 @@ describe('compose explicit static RGB spaces', () => {
       source,
       'android-color',
     )
+
     expect(replacement).toBe(
       'Color(/* red */ 0.215861F, 0.21586f, 0.21586F, colorSpace = ColorSpaces.LinearSrgb, alpha = 0.5f // space\n)',
     )
@@ -208,6 +218,7 @@ describe('compose explicit static RGB spaces', () => {
     const valid = 'Color(1f, 0f, 0f, colorSpace = ColorSpaces.Srgb)'
     const source = `Color(${' '.repeat(4096)}1f, 0f, 0f, colorSpace = ColorSpaces.DisplayP3) ${valid}`
     const matches = findAndroidColors(source)
+
     expect(matches).toHaveLength(1)
     expect(matches[0].start).toBe(source.lastIndexOf(valid))
   })

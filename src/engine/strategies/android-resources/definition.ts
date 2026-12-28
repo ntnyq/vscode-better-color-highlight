@@ -1,10 +1,13 @@
+import { isNonEmptyString, isCancelled } from '../../../shared/guards'
 import type { ColorDefinitionTarget } from '../../definition/types'
 import type { StrategyContext } from '../../detection'
 import {
+  type AndroidColorReference,
   parseAndroidColorReference,
   parseAndroidResourceDocument,
 } from './parser'
 import {
+  type AndroidColorSource,
   getAndroidResourceLocation,
   loadAndroidColorSources,
   MAX_ANDROID_RESOURCE_FILE_SIZE,
@@ -35,20 +38,16 @@ export async function resolveAndroidColorDefinition(
   offset: number,
   context: StrategyContext,
 ): Promise<ColorDefinitionTarget | null> {
-  if (
-    context.languageId !== 'xml' ||
-    !context.filePath ||
-    !context.workspaceIsTrusted ||
-    context.signal?.isCancellationRequested ||
-    text.length > MAX_ANDROID_RESOURCE_FILE_SIZE ||
-    new TextEncoder().encode(text).byteLength > MAX_ANDROID_RESOURCE_FILE_SIZE
-  ) {
+  if (!isNonEmptyString(context.filePath) || skipResource(context, text)) {
     return null
   }
+
   const location = getAndroidResourceLocation(context.filePath)
+
   if (!location) {
     return null
   }
+
   const document = parseAndroidResourceDocument(
     text,
     /^values(?:-|$)/u.test(location.directory),
@@ -56,30 +55,43 @@ export async function resolveAndroidColorDefinition(
   const reference = document?.references.find(
     candidate => candidate.start <= offset && offset < candidate.end,
   )
+
   if (!document || !reference) {
     return null
   }
-  const sources = await loadAndroidColorSources(
-    text,
-    document,
-    context.filePath,
+
+  const sources = await loadAndroidColorSources(text, document, {
+    filePath: context.filePath,
     location,
     context,
-  )
-  if (!sources || context.signal?.isCancellationRequested) {
+  })
+
+  if (!sources || isCancelled(context.signal)) {
     return null
   }
+
+  return followAliases(reference, sources)
+}
+
+function followAliases(
+  reference: AndroidColorReference,
+  sources: ReadonlyMap<string, AndroidColorSource | null>,
+) {
   const visited = new Set<string>()
   let name = reference.name
+
   for (let depth = 0; depth < MAX_ALIAS_DEPTH; depth++) {
     if (visited.has(name)) {
       return null
     }
+
     visited.add(name)
     const source = sources.get(name)
-    if (!source?.value) {
+
+    if (!isNonEmptyString(source?.value)) {
       return null
     }
+
     if (STATIC_ANDROID_COLOR.test(source.value)) {
       return {
         originRange: { start: reference.start, end: reference.end },
@@ -89,11 +101,25 @@ export async function resolveAndroidColorDefinition(
         targetText: source.text,
       }
     }
+
     const alias = parseAndroidColorReference(source.value)
-    if (!alias) {
+
+    if (!isNonEmptyString(alias)) {
       return null
     }
+
     name = alias
   }
+
   return null
+}
+
+function skipResource(context: StrategyContext, text: string) {
+  return (
+    context.languageId !== 'xml' ||
+    context.workspaceIsTrusted !== true ||
+    isCancelled(context.signal) ||
+    text.length > MAX_ANDROID_RESOURCE_FILE_SIZE ||
+    new TextEncoder().encode(text).byteLength > MAX_ANDROID_RESOURCE_FILE_SIZE
+  )
 }

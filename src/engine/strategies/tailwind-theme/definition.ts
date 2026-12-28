@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type { ColorDefinitionTarget } from '../../definition/types'
 import type { StrategyContext } from '../../detection'
 import type { ParsedTailwindThemeSource } from './parser'
@@ -25,7 +26,8 @@ export async function resolveTailwindColorDefinition(
 ): Promise<ColorDefinitionTarget | null> {
   const utility = findUtilityAtOffset(text, offset)
   const name = utility ? getThemeColorName(utility) : null
-  if (!utility || !name) {
+
+  if (!utility || !isNonEmptyString(name)) {
     return null
   }
 
@@ -34,11 +36,13 @@ export async function resolveTailwindColorDefinition(
     mode: context.tailwindColorMode,
   })
   const source = theme.colors.get(name)?.source
-  if (!source?.filePath) {
+
+  if (!isNonEmptyString(source?.filePath)) {
     return null
   }
 
   const definition = findSourceDefinition(sources, source)
+
   if (!definition) {
     return null
   }
@@ -75,6 +79,7 @@ function getThemeColorName(utility: TailwindColorUtility): string | null {
   if (utility.kind === 'named') {
     return utility.value
   }
+
   return utility.kind === 'property' &&
     utility.value.startsWith('--color-') &&
     utility.value.length > '--color-'.length
@@ -96,6 +101,7 @@ function findSourceDefinition(
     if (source.filePath !== target.filePath) {
       continue
     }
+
     for (const declaration of source.themeDeclarations) {
       if (sameRange(declaration.range, target.range)) {
         return {
@@ -104,11 +110,13 @@ function findSourceDefinition(
         }
       }
     }
+
     for (const declaration of source.customProperties) {
       const range = {
         start: declaration.nameRange.start,
         end: declaration.valueRange.end,
       }
+
       if (sameRange(range, target.range)) {
         return {
           nameRange: declaration.nameRange,
@@ -117,6 +125,7 @@ function findSourceDefinition(
       }
     }
   }
+
   return null
 }
 

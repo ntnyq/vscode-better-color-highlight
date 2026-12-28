@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../shared/guards'
 import type { CopyColorFormat } from './types'
 
 /**
@@ -36,7 +37,10 @@ export function preserveHexStyle(value: string, originalText: string): string {
     ? value.toUpperCase()
     : value
   const numericPrefix = originalText.match(/^0x/iu)?.[0]
-  return numericPrefix ? normalized.replace(/^#/u, numericPrefix) : normalized
+
+  return isNonEmptyString(numericPrefix)
+    ? normalized.replace(/^#/u, numericPrefix)
+    : normalized
 }
 
 /**
@@ -47,5 +51,6 @@ export function preserveHexStyle(value: string, originalText: string): string {
  */
 function shouldUseUppercaseHex(text: string): boolean {
   const hexLetters = text.replace(/^#|^0x/iu, '').replaceAll(/[^a-f]/giu, '')
+
   return /[A-F]/u.test(hexLetters) && !/[a-f]/u.test(hexLetters)
 }

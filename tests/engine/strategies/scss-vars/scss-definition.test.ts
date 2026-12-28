@@ -7,7 +7,11 @@ import {
   resolve,
 } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
+import type { ColorDefinitionTarget } from '../../../../src/engine/definition/types'
+import type {
+  StrategyContext,
+  ColorMatch,
+} from '../../../../src/engine/detection'
 
 const fileTexts = new Map<string, string>()
 const fileVersions = new Map<string, number>()
@@ -16,9 +20,11 @@ const existsMock = vi.fn<(filePath: string) => Promise<boolean>>(filePath =>
 )
 const readFileMock = vi.fn<(filePath: string) => Promise<string>>(filePath => {
   const text = fileTexts.get(filePath)
+
   if (text === undefined) {
     throw new Error('missing')
   }
+
   return Promise.resolve(text)
 })
 const statMock = vi.fn<
@@ -29,9 +35,11 @@ const statMock = vi.fn<
   }>
 >(filePath => {
   const text = fileTexts.get(filePath)
+
   if (text === undefined) {
     throw new Error('missing')
   }
+
   return Promise.resolve({
     documentVersion: fileVersions.get(filePath),
     mtimeMs: fileVersions.get(filePath) ?? 1,
@@ -41,20 +49,20 @@ const statMock = vi.fn<
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      basenameWorkspacePath: basename,
-      dirnameWorkspacePath: dirname,
-      extnameWorkspacePath: extname,
-      isAbsoluteWorkspacePath: isAbsolute,
-      joinWorkspacePath: join,
-      readWorkspaceFile: readFileMock,
-      resolveWorkspacePath: (baseFilePath: string, value: string) =>
-        isAbsolute(value) ? value : resolve(dirname(baseFilePath), value),
-      statWorkspaceFile: statMock,
-      workspacePathExists: existsMock,
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+  async importActual => ({
+    ...(await importActual()),
+    basenameWorkspacePath: basename,
+    dirnameWorkspacePath: dirname,
+    extnameWorkspacePath: extname,
+    isAbsoluteWorkspacePath: isAbsolute,
+    joinWorkspacePath: join,
+    readWorkspaceFile: readFileMock,
+    resolveWorkspacePath(baseFilePath: string, value: string) {
+      return isAbsolute(value) ? value : resolve(dirname(baseFilePath), value)
+    },
+    statWorkspaceFile: statMock,
+    workspacePathExists: existsMock,
+  }),
 )
 
 const context = {
@@ -79,12 +87,14 @@ describe('resolveScssVarDefinition', () => {
     const text =
       '$brand_color: red; $brand-color: blue; .a { color: $brand_color; }'
     const offset = text.lastIndexOf('$brand_color')
+
     await expect(findScssVars(text, context)).resolves.toContainEqual({
       start: offset,
       end: offset + '$brand_color'.length,
       color: 'rgb(0, 0, 255)',
     })
     const target = await resolveScssVarDefinition(text, offset, context)
+
     expect(target?.targetSelectionRange).toStrictEqual({
       start: text.indexOf('$brand-color'),
       end: text.indexOf('$brand-color') + '$brand-color'.length,
@@ -93,21 +103,24 @@ describe('resolveScssVarDefinition', () => {
 
   it.each(['@use "theme" as *;', '@use "theme";', '@forward "theme";'])(
     'keeps private members internal to modules: %s',
-    async directive => {
+    async initialDirective => {
+      let directive = initialDirective
+
       const { findScssVars, resolveScssVarDefinition } =
         await import('../../../../src/engine/strategies/scss-vars')
+
       fileTexts.set(
         '/workspace/_theme.scss',
         '$_private: red; $-hidden: blue; $public_color: $_private;',
       )
       const isNamespaced = directive === '@use "theme";'
-      if (directive.startsWith('@forward')) {
-        fileTexts.set('/workspace/_facade.scss', directive)
-        directive = '@use "facade" as *;'
-      }
-      const prefix = isNamespaced ? 'theme.' : ''
+
+      directive = configureForward(directive)
+
+      const prefix = namespacePrefix(isNamespaced)
       const text = `${directive} .a { color: ${prefix}$_private; background: ${prefix}$-hidden; border-color: ${prefix}$public-color; }`
       const matches = await findScssVars(text, context)
+
       expect(matches).toStrictEqual([
         {
           start: text.indexOf(`${prefix}$public-color`),
@@ -129,6 +142,7 @@ describe('resolveScssVarDefinition', () => {
   it('retains private variables for legacy imports', async () => {
     const { findScssVars } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set(
       '/workspace/_theme.scss',
       '$_private: red; $brand_color: blue;',
@@ -141,15 +155,18 @@ describe('resolveScssVarDefinition', () => {
   it('keeps underscore and hyphen namespaces distinct for matching and navigation', async () => {
     const { findScssVars, resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set('/workspace/_red.scss', '$brand_color: red;')
     fileTexts.set('/workspace/_blue.scss', '$brand-color: blue;')
     const text =
       '@use "red" as my_theme; @use "blue" as my-theme; .a { color: my_theme.$brand-color; background: my-theme.$brand_color; }'
     const matches = await findScssVars(text, context)
+
     expect(matches.map(match => match.color)).toStrictEqual([
       'rgb(255, 0, 0)',
       'rgb(0, 0, 255)',
     ])
+
     for (const [reference, targetFilePath] of [
       ['my_theme.$brand-color', '/workspace/_red.scss'],
       ['my-theme.$brand_color', '/workspace/_blue.scss'],
@@ -159,6 +176,7 @@ describe('resolveScssVarDefinition', () => {
         text.indexOf(reference),
         context,
       )
+
       expect(target?.targetFilePath).toBe(targetFilePath)
     }
   })
@@ -166,6 +184,7 @@ describe('resolveScssVarDefinition', () => {
   it('normalizes only member names when resolving aliases inside modules', async () => {
     const { findScssVars } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set('/workspace/_red.scss', '$brand_color: red;')
     fileTexts.set(
       '/workspace/_facade.scss',
@@ -174,6 +193,7 @@ describe('resolveScssVarDefinition', () => {
     const text =
       '@use "facade"; .a { color: facade.$valid; background: facade.$invalid; }'
     const matches = await findScssVars(text, context)
+
     expect(
       matches.map(match => text.slice(match.start, match.end)),
     ).toStrictEqual(['facade.$valid'])
@@ -195,6 +215,7 @@ describe('resolveScssVarDefinition', () => {
       text.lastIndexOf('$brand'),
       context,
     )
+
     expect(local?.targetSelectionRange.start).toBe(text.indexOf('$brand: blue'))
     expect(global?.targetSelectionRange.start).toBe(0)
     expect(global?.targetRange.end).toBe(text.indexOf(' !default'))
@@ -210,6 +231,7 @@ describe('resolveScssVarDefinition', () => {
       text.lastIndexOf('$alias'),
       context,
     )
+
     expect(target?.targetSelectionRange.start).toBe(0)
   })
 
@@ -224,6 +246,7 @@ describe('resolveScssVarDefinition', () => {
       resolveScssVarDefinition(text, text.indexOf('$brand') + 2, context),
     ).resolves.toBeNull()
     const target = await resolveScssVarDefinition(text, usage + 2, context)
+
     expect(target?.targetSelectionRange).toStrictEqual({ start: 0, end: 5 })
   })
 
@@ -236,6 +259,7 @@ describe('resolveScssVarDefinition', () => {
     async text => {
       const { resolveScssVarDefinition } =
         await import('../../../../src/engine/strategies/scss-vars')
+
       await expect(
         resolveScssVarDefinition(text, text.lastIndexOf('$') + 1, context),
       ).resolves.toBeNull()
@@ -279,6 +303,7 @@ describe('resolveScssVarDefinition', () => {
     const { resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
     const dependency = '$brand: #336699;\n'
+
     fileTexts.set('/workspace/_tokens.scss', dependency)
 
     await expect(
@@ -294,6 +319,7 @@ describe('resolveScssVarDefinition', () => {
   it('resolves forwarded partial index modules and cross-file aliases', async () => {
     const { resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set('/workspace/tokens/_index.scss', '@forward "colors";\n')
     fileTexts.set(
       '/workspace/tokens/_colors.scss',
@@ -321,6 +347,7 @@ describe('resolveScssVarDefinition', () => {
     async (entry, usageText) => {
       const { findScssVars, resolveScssVarDefinition } =
         await import('../../../../src/engine/strategies/scss-vars')
+
       fileTexts.set(
         '/workspace/_index.scss',
         '@forward "one";\n@forward "two";\n',
@@ -338,6 +365,7 @@ describe('resolveScssVarDefinition', () => {
   it('rejects conflicting star exports for detection and navigation', async () => {
     const { findScssVars, resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set('/workspace/_one.scss', '$brand: red;')
     fileTexts.set('/workspace/_two.scss', '$brand: blue;')
     const entry = '@use "one" as *;\n@use "two" as *;\na { color: $brand; }'
@@ -364,18 +392,13 @@ describe('resolveScssVarDefinition', () => {
     async (entry, firstPath, secondPath) => {
       const { findScssVars, resolveScssVarDefinition } =
         await import('../../../../src/engine/strategies/scss-vars')
+
       fileTexts.set(firstPath, '$brand: red;')
       fileTexts.set(secondPath, '$brand: blue;')
 
       await expect(findScssVars(entry, context)).resolves.toStrictEqual([])
       await expect(
-        resolveScssVarDefinition(
-          entry,
-          entry.lastIndexOf('theme.$brand') >= 0
-            ? entry.lastIndexOf('theme.$brand')
-            : entry.lastIndexOf('tokens.$brand'),
-          context,
-        ),
+        resolveScssVarDefinition(entry, referenceOffset(entry), context),
       ).resolves.toBeNull()
     },
   )
@@ -383,6 +406,7 @@ describe('resolveScssVarDefinition', () => {
   it('resolves modules from configured load paths', async () => {
     const { resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set('/styles/pkg/_index.scss', '$brand: #336699;')
     const entry = '@use "pkg";\na { color: pkg.$brand; }'
 
@@ -401,6 +425,7 @@ describe('resolveScssVarDefinition', () => {
   it('does not read modules when disabled or untrusted', async () => {
     const { resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set('/workspace/_tokens.scss', '$brand: #336699;')
     const entry = '@use "tokens";\na { color: tokens.$brand; }'
 
@@ -430,6 +455,7 @@ describe('resolveScssVarDefinition', () => {
   ])('does not read SCSS dependencies at %s', async (_, text, offset) => {
     const { resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
+
     fileTexts.set('/workspace/_tokens.scss', '$brand: #336699;')
     const entry = `@use "tokens";\n${text}`
 
@@ -477,13 +503,12 @@ describe('resolveScssVarDefinition', () => {
         fileTexts.set(`/workspace/_module-${index}.scss`, '$brand: #333333;')
       }
 
-      await (operation === 'detection'
-        ? findScssVars(entry, context)
-        : resolveScssVarDefinition(
-            entry,
-            entry.indexOf('$star19', entry.indexOf('a {')),
-            context,
-          ))
+      await runOperation(
+        operation,
+        findScssVars,
+        entry,
+        resolveScssVarDefinition,
+      )
 
       expect(statMock).toHaveBeenCalledTimes(32)
       expect(
@@ -516,6 +541,7 @@ describe('resolveScssVarDefinition', () => {
         `$import${index}: #111111;`,
       )
     }
+
     for (let index = 0; index < 8; index += 1) {
       fileTexts.set(
         `/workspace/_star-${index}.scss`,
@@ -526,6 +552,7 @@ describe('resolveScssVarDefinition', () => {
         `$star${index}: #222222;`,
       )
     }
+
     fileTexts.set('/workspace/_tokens.scss', '$brand: #333333;')
 
     await expect(findScssVars(entry, context)).resolves.toStrictEqual([])
@@ -544,6 +571,7 @@ describe('resolveScssVarDefinition', () => {
     const { resolveScssVarDefinition } =
       await import('../../../../src/engine/strategies/scss-vars')
     const entry = '@use "tokens";\na { color: tokens.$brand; }'
+
     fileTexts.set('/workspace/_tokens.scss', '$brand: 1rem;')
     fileVersions.set('/workspace/_tokens.scss', 1)
     await expect(
@@ -557,6 +585,7 @@ describe('resolveScssVarDefinition', () => {
       entry.indexOf('tokens.$brand'),
       context,
     )
+
     expect(target?.targetFilePath).toBe('/workspace/_tokens.scss')
 
     fileTexts.set('/workspace/_tokens.scss', '@forward "more";')
@@ -567,3 +596,45 @@ describe('resolveScssVarDefinition', () => {
     ).resolves.toBeNull()
   })
 })
+
+function runOperation(
+  operation: string,
+  findScssVars: (
+    text: string,
+    context?: StrategyContext,
+  ) => Promise<ColorMatch[]>,
+  entry: string,
+  resolveScssVarDefinition: (
+    text: string,
+    offset: number,
+    context?: StrategyContext,
+  ) => Promise<ColorDefinitionTarget | null>,
+) {
+  return operation === 'detection'
+    ? findScssVars(entry, context)
+    : resolveScssVarDefinition(
+        entry,
+        entry.indexOf('$star19', entry.indexOf('a {')),
+        context,
+      )
+}
+
+function referenceOffset(entry: string): number {
+  return entry.lastIndexOf('theme.$brand') >= 0
+    ? entry.lastIndexOf('theme.$brand')
+    : entry.lastIndexOf('tokens.$brand')
+}
+
+function namespacePrefix(isNamespaced: boolean) {
+  return isNamespaced ? 'theme.' : ''
+}
+
+function configureForward(directive: string) {
+  if (directive.startsWith('@forward')) {
+    fileTexts.set('/workspace/_facade.scss', directive)
+
+    return '@use "facade" as *;'
+  }
+
+  return directive
+}

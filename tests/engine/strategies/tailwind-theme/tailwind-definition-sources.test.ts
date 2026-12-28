@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
 
 interface TestStat {
   documentVersion?: number
@@ -11,16 +10,20 @@ const texts = new Map<string, string>()
 const stats = new Map<string, TestStat>()
 const readFile = vi.fn<(path: string) => Promise<string>>(path => {
   const text = texts.get(path)
+
   if (text === undefined) {
     throw new Error(`Unreadable: ${path}`)
   }
+
   return Promise.resolve(text)
 })
 const statFile = vi.fn<(path: string) => Promise<TestStat>>(path => {
   const stat = stats.get(path)
+
   if (!stat) {
     throw new Error(`Missing: ${path}`)
   }
+
   return Promise.resolve(stat)
 })
 const isDirectory = vi.fn<(path: string) => Promise<boolean>>(() =>
@@ -29,13 +32,12 @@ const isDirectory = vi.fn<(path: string) => Promise<boolean>>(() =>
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      readWorkspaceFile: readFile,
-      statWorkspaceFile: statFile,
-      workspacePathIsDirectory: isDirectory,
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+  async importActual => ({
+    ...(await importActual()),
+    readWorkspaceFile: readFile,
+    statWorkspaceFile: statFile,
+    workspacePathIsDirectory: isDirectory,
+  }),
 )
 
 const baseContext = {
@@ -59,7 +61,11 @@ function setFile(path: string, text: string) {
  */
 function rangeOf(text: string, value: string) {
   const start = text.indexOf(value)
-  return { start, end: start + value.length }
+
+  return {
+    start,
+    end: start + value.length,
+  }
 }
 
 describe('tailwind definition source loading', () => {
@@ -73,6 +79,7 @@ describe('tailwind definition source loading', () => {
   it('navigates real import and reference targets and rejects unsafe dependencies', async () => {
     const colors = '@theme { --color-imported: #112233; }'
     const reference = '@theme { --color-referenced: #445566; }'
+
     setFile(
       '/repo/theme.css',
       [
@@ -115,6 +122,7 @@ describe('tailwind definition source loading', () => {
       targetSelectionRange: rangeOf(reference, '--color-referenced'),
     })
     const reads = readFile.mock.calls.flat()
+
     expect(reads).toContain('/repo/theme.css')
     expect(reads).toContain('/repo/colors.css')
     expect(reads).toContain('/repo/reference.css')
@@ -183,6 +191,7 @@ describe('tailwind definition source loading', () => {
 
   it('preserves the final target through a true cross-file alias chain', async () => {
     const colors = '@theme { --color-base: #abcdef; }'
+
     setFile('/repo/colors.css', colors)
     setFile(
       '/repo/aliases.css',

@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import { createWorkspaceReadBudget } from '../../../shared/workspace/read-budget'
 import type { ColorDefinitionTarget } from '../../definition/types'
 import type { CancellationSignal } from '../../detection'
@@ -57,24 +58,34 @@ export function resolveDesignTokenDefinition(
     candidate =>
       candidate.range.start <= offset && offset < candidate.range.end,
   )
+
   if (!token || !isDesignTokenAlias(token)) {
     return null
   }
-  if (!options.filePath) {
+
+  if (!isNonEmptyString(options.filePath)) {
     return null
   }
 
   const source = createDesignTokenSource(document, options.filePath)
-  if (options.resolveDesignTokensAcrossFiles && options.workspaceIsTrusted) {
-    return resolveExternalDesignToken(token, source, new Set(), 0, {
-      workspaceReadBudget: createWorkspaceReadBudget(64),
-      signal: options.signal,
+
+  if (
+    options.resolveDesignTokensAcrossFiles === true &&
+    options.workspaceIsTrusted === true
+  ) {
+    return resolveExternalDesignToken(token, source, {
+      resolving: new Set(),
+      depth: 0,
+      options: {
+        workspaceReadBudget: createWorkspaceReadBudget(64),
+        signal: options.signal,
+      },
     }).then(resolved => toDefinitionTarget(token, resolved))
   }
 
   return toDefinitionTarget(
     token,
-    resolveLocalDesignToken(token, source, new Set(), 0),
+    resolveLocalDesignToken(token, source, { resolving: new Set(), depth: 0 }),
   )
 }
 
@@ -83,7 +94,8 @@ export function resolveDesignTokenDefinition(
  */
 function isDesignTokenAlias(token: DesignTokenEntry): boolean {
   return Boolean(
-    token.reference || getDesignTokenCurlyReferencePath(token.value),
+    isNonEmptyString(token.reference) ||
+    getDesignTokenCurlyReferencePath(token.value),
   )
 }
 
@@ -96,7 +108,10 @@ function toDefinitionTarget(
 ): ColorDefinitionTarget | null {
   if (
     resolved?.type !== 'color' ||
-    !resolveDtcgColor(resolved.value) ||
+    !(
+      resolveDtcgColor(resolved.value) != null &&
+      resolveDtcgColor(resolved.value) !== ''
+    ) ||
     resolved.kind !== 'token' ||
     !resolved.token.definitionRange
   ) {

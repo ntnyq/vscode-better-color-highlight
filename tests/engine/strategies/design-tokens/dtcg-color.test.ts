@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { resolveDtcgColor } from '../../../../src/engine/strategies/design-tokens/color'
 
-describe(resolveDtcgColor, () => {
+describe('resolveDtcgColor', () => {
   it.each([
     ['srgb', [1, 0, 0], 'rgb(255, 0, 0)'],
     ['srgb-linear', [1, 0, 0], 'rgb(255, 0, 0)'],

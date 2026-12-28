@@ -13,7 +13,9 @@ import {
   parseResolvedColor,
 } from '../../shared/color/presentation'
 import { createColorSwatch } from '../../shared/color/swatch'
+import { isNonEmptyString } from '../../shared/guards'
 import { evaluateColorContrast } from '../contrast/evaluate'
+import type { ColorContrastEvaluation } from '../contrast/types'
 import type {
   ContrastColorSelection,
   WorkspaceColorGroup,
@@ -138,41 +140,48 @@ export async function showWorkspacePaletteQuickPick(
     selection: ContrastColorSelection,
     palette: WorkspacePaletteResult,
   ) => Promise<void>,
-): Promise<void> {
-  while (true) {
-    const items = palette.groups.map(toPaletteItem)
+) {
+  const items = palette.groups.map(toPaletteItem)
+
+  await repeatPicker(async () => {
     const outcome = await runQuickPick({
       items,
       title: paletteTitle(palette),
       placeholder: 'Select a color to view its occurrences',
-      onItemButton: async (item, button) => {
+      async onItemButton(item, button) {
         if (button === copyButton) {
           await env.clipboard.writeText(item.group.presentations.hex)
+
           return false
         }
+
         return true
       },
     })
 
-    if (outcome.kind === 'cancel') {
-      return
-    }
-    if (outcome.kind === 'item-button') {
-      if (outcome.button === contrastButton) {
-        await onContrast({ color: outcome.item.group.color }, palette)
-        return
-      }
-      continue
-    }
-    if (outcome.kind !== 'accept') {
-      continue
+    if (outcome.kind === 'item-button' && outcome.button === contrastButton) {
+      await onContrast({ color: outcome.item.group.color }, palette)
+
+      return 'done'
     }
 
-    const occurrenceOutcome = await showOccurrenceQuickPick(outcome.item.group)
-    if (occurrenceOutcome === 'done' || occurrenceOutcome === 'cancel') {
-      return
+    if (outcome.kind !== 'accept') {
+      return outcome.kind === 'cancel' ? 'done' : 'retry'
     }
-  }
+
+    const next = await showOccurrenceQuickPick(outcome.item.group)
+
+    return next === 'back' ? 'retry' : 'done'
+  })
+}
+
+/** Reopen a picker after copying, going back, or failing to open a file. */
+async function repeatPicker<T extends string>(
+  step: () => Promise<T | 'retry'>,
+): Promise<T> {
+  const result = await step()
+
+  return result === 'retry' ? repeatPicker(step) : result
 }
 
 /**
@@ -188,9 +197,11 @@ export async function selectContrastRole(): Promise<
     ],
     title: 'Use Selected Color As',
   })
+
   if (outcome.kind !== 'accept') {
     return 'cancel'
   }
+
   return outcome.item.label === 'Background' ? 'background' : 'foreground'
 }
 
@@ -216,12 +227,15 @@ export async function selectContrastColor(
     placeholder: `Select the ${role.toLocaleLowerCase()} color`,
     title: `${role} Color`,
   })
+
   if (outcome.kind === 'back') {
     return 'back'
   }
+
   if (outcome.kind !== 'accept') {
     return null
   }
+
   return outcome.item.selection
 }
 
@@ -251,12 +265,45 @@ export async function showContrastResult(
 ): Promise<ContrastResultAction> {
   const backgroundRgba = parseResolvedColor(background.color)
   const foregroundRgba = parseResolvedColor(foreground.color)
+
   if (!backgroundRgba || !foregroundRgba) {
     await window.showWarningMessage('The selected color could not be compared.')
+
     return 'cancel'
   }
 
   const evaluation = evaluateColorContrast(foregroundRgba, backgroundRgba)
+  const { items, title } = buildContrastResult(
+    evaluation,
+    background,
+    foreground,
+    canChangeSelection,
+  )
+
+  return repeatPicker<ContrastResultAction>(async () => {
+    const outcome = await runQuickPick({ items, title })
+
+    if (outcome.kind !== 'accept') {
+      return 'cancel'
+    }
+
+    if (isNonEmptyString(outcome.item.value)) {
+      await env.clipboard.writeText(outcome.item.value)
+
+      return 'retry'
+    }
+
+    return outcome.item.action ?? 'retry'
+  })
+}
+
+/** Build the WCAG summary and the actions available for the current pair. */
+function buildContrastResult(
+  evaluation: ColorContrastEvaluation,
+  background: ContrastColorSelection,
+  foreground: ContrastColorSelection,
+  canChangeSelection: boolean,
+) {
   const items: (QuickPickItem & {
     action?: ContrastResultAction
     value?: string
@@ -268,6 +315,7 @@ export async function showContrastResult(
     const effective = getColorPresentationsFromRgba(
       evaluation.effectiveForeground,
     ).rgb
+
     items.push(
       resultRow('AA normal text', evaluation.aaNormalText),
       resultRow('AA large text', evaluation.aaLargeText),
@@ -289,39 +337,28 @@ export async function showContrastResult(
   }
 
   if (canChangeSelection) {
-    items.push(
-      {
-        action: 'background',
-        label: 'Change background color',
-        description: background.color,
-      },
-      {
-        action: 'foreground',
-        label: 'Change foreground color',
-        description: foreground.color,
-      },
-    )
+    for (const action of ['background', 'foreground'] as const) {
+      items.push({
+        action,
+        label: `Change ${action} color`,
+        description:
+          action === 'background' ? background.color : foreground.color,
+      })
+    }
   }
+
   items.push(
     { label: 'Copy background color', value: background.color },
     { label: 'Copy foreground color', value: foreground.color },
   )
+
   if (canChangeSelection) {
     items.push({ action: 'rerun', label: 'Compare another pair' })
   }
 
-  while (true) {
-    const outcome = await runQuickPick({ items, title })
-    if (outcome.kind !== 'accept') {
-      return 'cancel'
-    }
-    if (outcome.item.value) {
-      await env.clipboard.writeText(outcome.item.value)
-      continue
-    }
-    if (outcome.item.action) {
-      return outcome.item.action
-    }
+  return {
+    items,
+    title,
   }
 }
 
@@ -331,7 +368,7 @@ export async function showContrastResult(
 async function showOccurrenceQuickPick(
   group: WorkspaceColorGroup,
 ): Promise<'back' | 'cancel' | 'done'> {
-  while (true) {
+  return repeatPicker<'back' | 'cancel' | 'done'>(async () => {
     const outcome = await runQuickPick<OccurrenceItem>({
       buttons: [QuickInputButtons.Back],
       items: [
@@ -341,7 +378,7 @@ async function showOccurrenceQuickPick(
         { label: 'Copy as OKLCH', value: group.presentations.oklch },
         ...group.occurrences.map(occurrence => ({
           description: occurrence.sourceText,
-          label: Uri.parse(occurrence.uri).path ?? occurrence.uri,
+          label: Uri.parse(occurrence.uri).path,
           occurrence,
         })),
       ],
@@ -351,20 +388,26 @@ async function showOccurrenceQuickPick(
     if (outcome.kind === 'back') {
       return 'back'
     }
+
     if (outcome.kind !== 'accept') {
       return 'cancel'
     }
-    if (outcome.item.value) {
+
+    if (isNonEmptyString(outcome.item.value)) {
       await env.clipboard.writeText(outcome.item.value)
-      continue
+
+      return 'retry'
     }
+
     if (
       outcome.item.occurrence &&
       (await navigateToOccurrence(outcome.item.occurrence))
     ) {
       return 'done'
     }
-  }
+
+    return 'retry'
+  })
 }
 
 /**
@@ -374,34 +417,41 @@ async function navigateToOccurrence(
   occurrence: WorkspaceColorOccurrence,
 ): Promise<boolean> {
   let document
+
   try {
     document = await workspace.openTextDocument(Uri.parse(occurrence.uri))
   } catch {
     await window.showWarningMessage(
       'The selected color file is no longer available.',
     )
+
     return false
   }
 
   const start = document.positionAt(occurrence.start)
   const end = document.positionAt(occurrence.end)
   const selection = new Selection(start, end)
+
   if (document.getText(selection) !== occurrence.sourceText) {
     await window.showWarningMessage(
       'The selected color occurrence has changed.',
     )
+
     return false
   }
 
   try {
     const editor = await window.showTextDocument(document)
+
     editor.selection = selection
     editor.revealRange(selection)
+
     return true
   } catch {
     await window.showWarningMessage(
       'The selected color file could not be opened.',
     )
+
     return false
   }
 }
@@ -436,7 +486,7 @@ function colorRow(group: WorkspaceColorGroup): QuickPickItem {
     description: `${occurrences} ${plural(occurrences, 'occurrence')} in ${files} ${plural(files, 'file')}`,
     detail: `${group.presentations.rgb} · ${group.presentations.hsl} · ${group.presentations.oklch}`,
     iconPath:
-      swatch === null ? new ThemeIcon('symbol-color') : Uri.parse(swatch),
+      swatch !== null ? Uri.parse(swatch) : new ThemeIcon('symbol-color'),
     label: group.presentations.hex,
   }
 
@@ -452,15 +502,19 @@ function paletteTitle(palette: WorkspacePaletteResult): string {
   const parts = [
     `${palette.scannedFileCount} ${plural(palette.scannedFileCount, 'file')}`,
   ]
+
   if (palette.skippedFileCount > 0) {
     parts.push(`${palette.skippedFileCount} skipped`)
   }
+
   if (palette.truncated) {
     parts.push('files truncated')
   }
+
   if (palette.occurrenceTruncated) {
     parts.push('occurrences truncated')
   }
+
   return `Workspace Palette — ${parts.join(' · ')}`
 }
 
@@ -493,6 +547,7 @@ function runQuickPick<T extends QuickPickItem>({
   title,
 }: PickOptions<T>): Promise<PickOutcome<T>> {
   const quickPick = window.createQuickPick<T>()
+
   quickPick.buttons = buttons ? [...buttons] : []
   quickPick.items = [...items]
   quickPick.placeholder = placeholder
@@ -501,21 +556,25 @@ function runQuickPick<T extends QuickPickItem>({
   const { promise, resolve } = Promise.withResolvers<PickOutcome<T>>()
   const disposables: Disposable[] = []
   let settled = false
-  const finish = (outcome: PickOutcome<T>): void => {
+  const finish = (outcome: PickOutcome<T>) => {
     if (settled) {
       return
     }
+
     settled = true
+
     for (const disposable of disposables) {
       disposable.dispose()
     }
+
     quickPick.dispose()
     resolve(outcome)
   }
 
   disposables.push(
     quickPick.onDidAccept(() => {
-      const item = quickPick.selectedItems[0]
+      const item = quickPick.selectedItems.at(0)
+
       if (item) {
         finish({ kind: 'accept', item })
       }
@@ -530,9 +589,11 @@ function runQuickPick<T extends QuickPickItem>({
       if (onItemButton && !(await onItemButton(item, button))) {
         return
       }
+
       finish({ button, item, kind: 'item-button' })
     }),
   )
   quickPick.show()
+
   return promise
 }

@@ -7,7 +7,7 @@ const execute = promisify(execFile)
 /**
  * Require the prepared sources to belong to a reviewed release commit.
  */
-export async function verifyReleaseCommit(rootDir: string): Promise<void> {
+export async function verifyReleaseCommit(rootDir: string) {
   const { stdout } = await execute(
     'git',
     ['status', '--porcelain', '--untracked-files=all'],
@@ -15,6 +15,7 @@ export async function verifyReleaseCommit(rootDir: string): Promise<void> {
       cwd: rootDir,
     },
   )
+
   if (stdout.trim()) {
     throw new Error(
       'Commit the complete release changes before publishing. Run pnpm release for preparation only.',

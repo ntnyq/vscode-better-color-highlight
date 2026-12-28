@@ -1,4 +1,4 @@
-import type * as ReactiveVscode from 'reactive-vscode'
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 import type { ResolvedContrastPair } from '../../../src/features/contrast/types'
@@ -31,6 +31,7 @@ class Position {
     this.character = character
   }
 }
+
 class Range {
   public readonly end: Position
   public readonly start: Position
@@ -39,6 +40,7 @@ class Range {
     this.end = end
   }
 }
+
 class Diagnostic {
   public code: string | number | undefined
   public relatedInformation: unknown[] | undefined
@@ -52,6 +54,7 @@ class Diagnostic {
     this.severity = severity
   }
 }
+
 class Location {
   public readonly range: Range
   public readonly uri: unknown
@@ -60,6 +63,7 @@ class Location {
     this.range = range
   }
 }
+
 class DiagnosticRelatedInformation {
   public readonly location: Location
   public readonly message: string
@@ -68,6 +72,7 @@ class DiagnosticRelatedInformation {
     this.message = message
   }
 }
+
 class CancellationTokenSource {
   public readonly cancel = vi.fn<() => void>(() => {
     this.token.isCancellationRequested = true
@@ -118,6 +123,7 @@ function createDocument(uriValue = 'file:///colors.css', languageId = 'css') {
     },
     version: 1,
   }
+
   return document
 }
 
@@ -130,92 +136,99 @@ function eventRegistration<T>(setHandler: (handler: EventHandler<T>) => void) {
   return (handler: EventHandler<T>) => {
     setHandler(handler)
     const dispose = vi.fn<DisposeFn>()
+
     listenerDisposes.push(dispose)
-    return { dispose }
+
+    return {
+      dispose,
+    }
   }
 }
 
-vi.mock(
-  import('reactive-vscode'),
-  () =>
-    ({
-      defineConfig: () => config,
-      defineLogger: () => ({
-        error: vi.fn<(message: string) => void>(),
-        info: vi.fn<(message: string) => void>(),
-      }),
-      onDeactivate: (handler: DisposeFn) => {
-        deactivate = handler
-      },
-      ref: <T>(value: T) => ({ value }),
-      watch: (
-        source: () => unknown,
-        callback: (value: unknown) => void,
-        options?: { immediate?: boolean },
-      ) => {
-        const stop = vi.fn<DisposeFn>()
-        watchers.push({ callback, source, stop })
-        if (options?.immediate) {
-          /* oxlint-disable-next-line node/callback-return, promise/prefer-await-to-callbacks */
-          callback(source())
-        }
-        return stop
-      },
-    }) as unknown as Partial<typeof ReactiveVscode>,
-)
+vi.mock('reactive-vscode', () => ({
+  defineConfig: () => config,
+  defineLogger() {
+    return {
+      error: vi.fn<(message: string) => void>(),
+      info: vi.fn<(message: string) => void>(),
+    }
+  },
+  onDeactivate(handler: DisposeFn) {
+    deactivate = handler
+  },
+  ref<T>(value: T) {
+    return {
+      value,
+    }
+  },
+  watch(
+    source: () => unknown,
+    callback: (value: unknown) => void,
+    options?: { immediate?: boolean },
+  ) {
+    const stop = vi.fn<DisposeFn>()
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      CancellationTokenSource,
-      CodeAction: vi.fn<() => void>(),
-      CodeActionKind: { QuickFix: 'quickfix' },
-      Diagnostic,
-      DiagnosticRelatedInformation,
-      DiagnosticSeverity: { Warning: 1 },
-      Location,
-      Range,
-      languages: {
-        createDiagnosticCollection: vi.fn<
-          () => {
-            clear: typeof collectionClear
-            delete: typeof collectionDelete
-            dispose: typeof collectionDispose
-            set: typeof collectionSet
-          }
-        >(() => ({
-          clear: collectionClear,
-          delete: collectionDelete,
-          dispose: collectionDispose,
-          set: collectionSet,
-        })),
-        registerCodeActionsProvider: vi.fn<
-          () => { dispose: typeof providerDispose }
-        >(() => ({ dispose: providerDispose })),
-      },
-      workspace: {
-        get isTrusted() {
-          return true
-        },
-        get textDocuments() {
-          return documents
-        },
-        onDidChangeTextDocument: eventRegistration(handler => {
-          changeHandler = handler
-        }),
-        onDidCloseTextDocument: eventRegistration(handler => {
-          closeHandler = handler
-        }),
-        onDidOpenTextDocument: eventRegistration(handler => {
-          openHandler = handler
-        }),
-      },
-    }) as unknown as Partial<typeof Vscode>,
-)
+    watchers.push({ callback, source, stop })
+
+    if (options?.immediate === true) {
+      callback(source())
+    }
+
+    return stop
+  },
+}))
+
+vi.mock('vscode', () => ({
+  CancellationTokenSource,
+  CodeAction: vi.fn<() => void>(),
+  CodeActionKind: { QuickFix: 'quickfix' },
+  Diagnostic,
+  DiagnosticRelatedInformation,
+  DiagnosticSeverity: { Warning: 1 },
+  Location,
+  Range,
+  languages: {
+    createDiagnosticCollection: vi.fn<
+      () => {
+        clear: typeof collectionClear
+        delete: typeof collectionDelete
+        dispose: typeof collectionDispose
+        set: typeof collectionSet
+      }
+    >(() => ({
+      clear: collectionClear,
+      delete: collectionDelete,
+      dispose: collectionDispose,
+      set: collectionSet,
+    })),
+    registerCodeActionsProvider: vi.fn<
+      () => { dispose: typeof providerDispose }
+    >(() => ({
+      dispose: providerDispose,
+    })),
+  },
+  workspace: {
+    get isTrusted() {
+      return true
+    },
+    get textDocuments() {
+      return documents
+    },
+    onDidChangeTextDocument: eventRegistration(handler => {
+      changeHandler = handler
+    }),
+    onDidCloseTextDocument: eventRegistration(handler => {
+      closeHandler = handler
+    }),
+    onDidOpenTextDocument: eventRegistration(handler => {
+      openHandler = handler
+    }),
+  },
+}))
 
 const findContrastPairs =
   vi.fn<() => Promise<readonly ResolvedContrastPair[]>>()
+
 vi.mock(import('../../../src/features/contrast/find-contrast-pairs'), () => ({
   findContrastPairs,
 }))
@@ -238,7 +251,7 @@ const lowPair: ResolvedContrastPair = {
 /**
  * Advance two microtask turns for pending diagnostic work.
  */
-async function flush(): Promise<void> {
+async function flush() {
   await Promise.resolve()
   await Promise.resolve()
 }
@@ -246,7 +259,7 @@ async function flush(): Promise<void> {
 /**
  * Re-evaluate registered watch sources and invoke their callbacks.
  */
-function rerunWatches(): void {
+function rerunWatches() {
   for (const watcher of watchers) {
     watcher.callback(watcher.source())
   }
@@ -275,7 +288,8 @@ describe('useContrastDiagnostics', () => {
 
   it('is off by default and diagnoses existing/opened documents after exactly 200 ms when enabled', async () => {
     const existing = createDocument()
-    documents.push(existing as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(existing))
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
@@ -299,8 +313,9 @@ describe('useContrastDiagnostics', () => {
     ])
 
     const opened = createDocument('file:///opened.css')
-    documents.push(opened as unknown as Vscode.TextDocument)
-    openHandler(opened as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(opened))
+    openHandler(fromPartial<Vscode.TextDocument>(opened))
     await vi.advanceTimersByTimeAsync(200)
     await flush()
     expect(findContrastPairs).toHaveBeenCalledTimes(2)
@@ -309,16 +324,19 @@ describe('useContrastDiagnostics', () => {
   it('cancels an in-flight run when rescheduled without a version change', async () => {
     config.enableContrastDiagnostics = true
     const document = createDocument()
-    documents.push(document as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(document))
     const deferred = Promise.withResolvers<readonly ResolvedContrastPair[]>()
+
     findContrastPairs.mockReturnValueOnce(deferred.promise)
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(ref(0))
 
     await vi.advanceTimersByTimeAsync(200)
-    changeHandler({ document } as unknown as Vscode.TextDocumentChangeEvent)
+    changeHandler(fromPartial<Vscode.TextDocumentChangeEvent>({ document }))
     expect(cancellationSources).toHaveLength(1)
     expect(cancellationSources[0].cancel).toHaveBeenCalledTimes(1)
     expect(cancellationSources[0].dispose).toHaveBeenCalledTimes(1)
@@ -330,12 +348,15 @@ describe('useContrastDiagnostics', () => {
   it('rejects an in-flight result after a version-only change without cancellation', async () => {
     config.enableContrastDiagnostics = true
     const document = createDocument()
-    documents.push(document as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(document))
     const deferred = Promise.withResolvers<readonly ResolvedContrastPair[]>()
+
     findContrastPairs.mockReturnValueOnce(deferred.promise)
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(ref(0))
 
     await vi.advanceTimersByTimeAsync(200)
@@ -351,12 +372,15 @@ describe('useContrastDiagnostics', () => {
   it('cancels an in-flight run when diagnostics are disabled at the same version', async () => {
     config.enableContrastDiagnostics = true
     const document = createDocument()
-    documents.push(document as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(document))
     const deferred = Promise.withResolvers<readonly ResolvedContrastPair[]>()
+
     findContrastPairs.mockReturnValueOnce(deferred.promise)
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(ref(0))
 
     await vi.advanceTimersByTimeAsync(200)
@@ -373,17 +397,20 @@ describe('useContrastDiagnostics', () => {
   it('cancels an in-flight run when the same-version document closes', async () => {
     config.enableContrastDiagnostics = true
     const document = createDocument()
-    documents.push(document as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(document))
     const deferred = Promise.withResolvers<readonly ResolvedContrastPair[]>()
+
     findContrastPairs.mockReturnValueOnce(deferred.promise)
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(ref(0))
 
     await vi.advanceTimersByTimeAsync(200)
     documents.length = 0
-    closeHandler(document as unknown as Vscode.TextDocument)
+    closeHandler(fromPartial<Vscode.TextDocument>(document))
     expect(cancellationSources[0].cancel).toHaveBeenCalledTimes(1)
     expect(cancellationSources[0].dispose).toHaveBeenCalledTimes(1)
     deferred.resolve([lowPair])
@@ -395,27 +422,32 @@ describe('useContrastDiagnostics', () => {
   it('keeps a reopened URI isolated from its cancelled predecessor', async () => {
     config.enableContrastDiagnostics = true
     const closedDocument = createDocument()
-    documents.push(closedDocument as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(closedDocument))
     const oldRun = Promise.withResolvers<readonly ResolvedContrastPair[]>()
     const newRun = Promise.withResolvers<readonly ResolvedContrastPair[]>()
+
     findContrastPairs
       .mockReturnValueOnce(oldRun.promise)
       .mockReturnValueOnce(newRun.promise)
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(ref(0))
 
     await vi.advanceTimersByTimeAsync(200)
     documents.length = 0
-    closeHandler(closedDocument as unknown as Vscode.TextDocument)
+    closeHandler(fromPartial<Vscode.TextDocument>(closedDocument))
     const reopenedDocument = createDocument()
-    documents.push(reopenedDocument as unknown as Vscode.TextDocument)
-    openHandler(reopenedDocument as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(reopenedDocument))
+    openHandler(fromPartial<Vscode.TextDocument>(reopenedDocument))
     await vi.advanceTimersByTimeAsync(200)
     expect(cancellationSources).toHaveLength(2)
     const predecessorSource = cancellationSources[0]
     const replacementSource = cancellationSources[1]
+
     expect(predecessorSource.cancel).toHaveBeenCalledTimes(1)
     expect(predecessorSource.dispose).toHaveBeenCalledTimes(1)
 
@@ -437,12 +469,15 @@ describe('useContrastDiagnostics', () => {
   it('cancels an in-flight run on deactivation at the same version', async () => {
     config.enableContrastDiagnostics = true
     const document = createDocument()
-    documents.push(document as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(document))
     const deferred = Promise.withResolvers<readonly ResolvedContrastPair[]>()
+
     findContrastPairs.mockReturnValueOnce(deferred.promise)
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(ref(0))
 
     await vi.advanceTimersByTimeAsync(200)
@@ -457,7 +492,8 @@ describe('useContrastDiagnostics', () => {
 
   it('returns void and releases default-off, gated, closed, and completed resources', async () => {
     const document = createDocument()
-    documents.push(document as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(document))
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
@@ -466,7 +502,7 @@ describe('useContrastDiagnostics', () => {
     expect(result).toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)
     expect(cancellationSources).toHaveLength(0)
-    openHandler(document as unknown as Vscode.TextDocument)
+    openHandler(fromPartial<Vscode.TextDocument>(document))
     expect(vi.getTimerCount()).toBe(0)
     expect(cancellationSources).toHaveLength(0)
     expect(collectionDelete).toHaveBeenCalledWith(document.uri)
@@ -484,13 +520,13 @@ describe('useContrastDiagnostics', () => {
     expect(vi.getTimerCount()).toBe(1)
     expect(cancellationSources).toHaveLength(0)
     documents.length = 0
-    closeHandler(document as unknown as Vscode.TextDocument)
+    closeHandler(fromPartial<Vscode.TextDocument>(document))
     expect(vi.getTimerCount()).toBe(0)
     expect(cancellationSources).toHaveLength(0)
     expect(collectionDelete).toHaveBeenCalledWith(document.uri)
 
-    documents.push(document as unknown as Vscode.TextDocument)
-    openHandler(document as unknown as Vscode.TextDocument)
+    documents.push(fromPartial<Vscode.TextDocument>(document))
+    openHandler(fromPartial<Vscode.TextDocument>(document))
     await vi.advanceTimersByTimeAsync(200)
     await flush()
     expect(vi.getTimerCount()).toBe(0)
@@ -503,15 +539,17 @@ describe('useContrastDiagnostics', () => {
   it('clears language and maximum-size gated documents immediately', async () => {
     config.enableContrastDiagnostics = true
     const document = createDocument()
-    documents.push(document as unknown as Vscode.TextDocument)
+
+    documents.push(fromPartial<Vscode.TextDocument>(document))
     const { ref } = await import('reactive-vscode')
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(ref(0))
 
     document.languageId = 'plaintext'
     config.languages = ['css']
-    changeHandler({ document } as unknown as Vscode.TextDocumentChangeEvent)
+    changeHandler(fromPartial<Vscode.TextDocumentChangeEvent>({ document }))
     expect(collectionDelete).toHaveBeenCalledWith(document.uri)
     await vi.advanceTimersByTimeAsync(200)
     expect(findContrastPairs).not.toHaveBeenCalled()
@@ -519,7 +557,7 @@ describe('useContrastDiagnostics', () => {
     document.languageId = 'css'
     config.languages = ['*']
     config.maxFileSize = 1
-    changeHandler({ document } as unknown as Vscode.TextDocumentChangeEvent)
+    changeHandler(fromPartial<Vscode.TextDocumentChangeEvent>({ document }))
     expect(collectionDelete).toHaveBeenCalledWith(document.uri)
     await vi.advanceTimersByTimeAsync(200)
     expect(findContrastPairs).not.toHaveBeenCalled()
@@ -535,9 +573,10 @@ describe('useContrastDiagnostics', () => {
     config.enableContrastDiagnostics = true
     const first = createDocument('file:///first.css')
     const second = createDocument('file:///second.css')
+
     documents.push(
-      first as unknown as Vscode.TextDocument,
-      second as unknown as Vscode.TextDocument,
+      fromPartial<Vscode.TextDocument>(first),
+      fromPartial<Vscode.TextDocument>(second),
     )
     findContrastPairs
       .mockRejectedValueOnce(new Error('bad document'))
@@ -546,6 +585,7 @@ describe('useContrastDiagnostics', () => {
     const dependencyRevision = ref(0)
     const { useContrastDiagnostics } =
       await import('../../../src/features/contrast/use-contrast-diagnostics')
+
     useContrastDiagnostics(dependencyRevision)
 
     await vi.advanceTimersByTimeAsync(200)
@@ -559,7 +599,7 @@ describe('useContrastDiagnostics', () => {
     await flush()
     expect(findContrastPairs).toHaveBeenCalledTimes(4)
 
-    closeHandler(second as unknown as Vscode.TextDocument)
+    closeHandler(fromPartial<Vscode.TextDocument>(second))
     expect(collectionDelete).toHaveBeenCalledWith(second.uri)
     deactivate()
     expect(collectionDispose).toHaveBeenCalledTimes(1)

@@ -81,6 +81,7 @@ export function getColorPresentations(
   options?: ColorPresentationOptions,
 ): ColorPresentations | null {
   const rgba = parseResolvedColor(color)
+
   if (!rgba) {
     return null
   }
@@ -146,6 +147,7 @@ export function parseResolvedColor(color: string): RgbaColor | null {
   const match = color.match(
     /^rgba?\(\s*(?<red>\d+)\s*,\s*(?<green>\d+)\s*,\s*(?<blue>\d+)(?:\s*,\s*(?<alpha>\d+(?:\.\d*)?|\.\d+))?\s*\)$/u,
   )
+
   if (!match?.groups) {
     return null
   }
@@ -154,7 +156,7 @@ export function parseResolvedColor(color: string): RgbaColor | null {
     r: clamp(Number.parseInt(match.groups.red), 0, 255),
     g: clamp(Number.parseInt(match.groups.green), 0, 255),
     b: clamp(Number.parseInt(match.groups.blue), 0, 255),
-    a: clamp(Number(match.groups.alpha ?? '1'), 0, 1),
+    a: clamp(Number(match.groups.alpha || '1'), 0, 1),
   }
 }
 
@@ -193,7 +195,10 @@ function formatHex(
 ): string {
   const alpha = a < 1 ? toHexByte(a * 255) : ''
   const rgb = `${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`
-  return options?.useARGB && alpha ? `#${alpha}${rgb}` : `#${rgb}${alpha}`
+
+  return options?.useARGB === true && alpha
+    ? `#${alpha}${rgb}`
+    : `#${rgb}${alpha}`
 }
 
 /**
@@ -216,6 +221,7 @@ function formatRgb({ a, b, g, r }: RgbaColor): string {
   if (a < 1) {
     return `rgba(${r}, ${g}, ${b}, ${formatNumber(a, 3)})`
   }
+
   return `rgb(${r}, ${g}, ${b})`
 }
 
@@ -228,6 +234,7 @@ function formatRgb({ a, b, g, r }: RgbaColor): string {
 function formatHsl(color: RgbaColor): string {
   const { h, l, s } = rgbToHsl(color)
   const base = `hsl(${formatNumber(h, 1)} ${formatNumber(s * 100, 1)}% ${formatNumber(l * 100, 1)}%`
+
   return color.a < 1 ? `${base} / ${formatNumber(color.a, 3)})` : `${base})`
 }
 
@@ -250,7 +257,11 @@ function rgbToHsl({ b, g, r }: RgbaColor): {
   const l = (max + min) / 2
 
   if (max === min) {
-    return { h: 0, s: 0, l }
+    return {
+      h: 0,
+      s: 0,
+      l,
+    }
   }
 
   const d = max - min
@@ -272,7 +283,11 @@ function rgbToHsl({ b, g, r }: RgbaColor): {
     }
   }
 
-  return { h: h * 60, s, l }
+  return {
+    h: h * 60,
+    s,
+    l,
+  }
 }
 
 /**
@@ -284,6 +299,7 @@ function rgbToHsl({ b, g, r }: RgbaColor): {
 function formatOklch(color: RgbaColor): string {
   const { c, h, l } = rgbToOklch(color)
   const base = `oklch(${formatNumber(l * 100, 1)}% ${formatNumber(c, 3)} ${formatNumber(h, 1)}`
+
   return color.a < 1 ? `${base} / ${formatNumber(color.a, 3)})` : `${base})`
 }
 
@@ -318,7 +334,11 @@ function rgbToOklch({ b, g, r }: RgbaColor): {
   const c = Math.hypot(a, bAxis)
   const h = normalizeHue((Math.atan2(bAxis, a) * 180) / Math.PI)
 
-  return { l, c, h }
+  return {
+    l,
+    c,
+    h,
+  }
 }
 
 /**

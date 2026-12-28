@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { findNamedColors } from '../../../src/engine/strategies/named-colors'
 
-describe(findNamedColors, () => {
+describe('findNamedColors', () => {
   it.each(['css', 'scss', 'less', 'plaintext'])(
     'distinguishes tangent functions from the tan color in %s',
     languageId => {
       const text =
         '.x { color: rgb(tan(90deg) 0 0); a: TAN(0); b: tan(; color: tan; }'
       const start = text.lastIndexOf('tan')
+
       expect(
         findNamedColors(text, { languageId, namedColorMatchMode: 'always' }),
       ).toStrictEqual([{ start, end: start + 3, color: 'rgb(210, 180, 140)' }])
@@ -17,6 +18,7 @@ describe(findNamedColors, () => {
   it('retains independent tan operands around rejected tangent calculations', () => {
     const text = 'color-mix(in srgb, tan, rgb(tan(90deg) 0 0))'
     const start = text.indexOf('tan')
+
     expect(findNamedColors(text)).toStrictEqual([
       { start, end: start + 3, color: 'rgb(210, 180, 140)' },
     ])
@@ -24,6 +26,7 @@ describe(findNamedColors, () => {
 
   it('finds named color "red"', () => {
     const result = findNamedColors('color: red;')
+
     expect(result).toStrictEqual([
       { start: 7, end: 10, color: 'rgb(255, 0, 0)' },
     ])
@@ -31,6 +34,7 @@ describe(findNamedColors, () => {
 
   it('finds a named color at the start of the string', () => {
     const result = findNamedColors('red')
+
     expect(result).toStrictEqual([
       { start: 0, end: 3, color: 'rgb(255, 0, 0)' },
     ])
@@ -38,6 +42,7 @@ describe(findNamedColors, () => {
 
   it('finds named color "rebeccapurple"', () => {
     const result = findNamedColors('color: rebeccapurple;')
+
     expect(result).toStrictEqual([
       { start: 7, end: 20, color: 'rgb(102, 51, 153)' },
     ])
@@ -45,21 +50,25 @@ describe(findNamedColors, () => {
 
   it('skips colors preceded by $ (SCSS variable)', () => {
     const result = findNamedColors('$red: #ff0000;')
+
     expect(result).toStrictEqual([])
   })
 
   it('skips colors preceded by @ (Less variable)', () => {
     const result = findNamedColors('@red: #ff0000;')
+
     expect(result).toStrictEqual([])
   })
 
   it('skips colors preceded by - (hyphenated)', () => {
     const result = findNamedColors('dark-red')
+
     expect(result).toStrictEqual([])
   })
 
   it('finds multiple named colors', () => {
     const result = findNamedColors('color: red; bg: blue;')
+
     expect(result).toHaveLength(2)
   })
 

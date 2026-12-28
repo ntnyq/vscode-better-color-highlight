@@ -50,24 +50,31 @@ export function groupWorkspaceColorOccurrences(
 
   for (const occurrence of occurrences) {
     const occurrenceKey = `${occurrence.uri}:${occurrence.start}:${occurrence.end}:${occurrence.color}`
+
     if (seenOccurrences.has(occurrenceKey)) {
       continue
     }
+
     seenOccurrences.add(occurrenceKey)
 
     const group = groups.get(occurrence.color)
+
     if (group) {
       group.occurrences.push(occurrence)
       continue
     }
+
     const presentations = getColorPresentations(occurrence.color)
+
     if (!presentations) {
       continue
     }
+
     if (groups.size >= MAX_PALETTE_COLOR_COUNT) {
       occurrenceTruncated = true
       continue
     }
+
     groups.set(occurrence.color, {
       color: occurrence.color,
       occurrences: [occurrence],
@@ -80,7 +87,7 @@ export function groupWorkspaceColorOccurrences(
   }
 
   return {
-    groups: [...groups.values()].sort(
+    groups: [...groups.values()].toSorted(
       (left, right) =>
         right.occurrences.length - left.occurrences.length ||
         compareStrings(left.color, right.color),
@@ -107,8 +114,10 @@ function compareStrings(left: string, right: string): number {
   if (left < right) {
     return -1
   }
+
   if (left > right) {
     return 1
   }
+
   return 0
 }

@@ -11,7 +11,7 @@ import type {
 
 const red = { colorSpace: 'srgb', components: [1, 0, 0] }
 
-describe(parseDesignTokenPointer, () => {
+describe('parseDesignTokenPointer', () => {
   it('decodes the leading slash and escapes in a URI fragment', () => {
     expect(
       parseDesignTokenPointer('#%2Fbrand~1colors%2F~0red%2F$value'),
@@ -61,10 +61,13 @@ function document(
   root: unknown,
   tokens: readonly DesignTokenEntry[],
 ): ParsedDesignTokenDocument {
-  return { root, tokens }
+  return {
+    root,
+    tokens,
+  }
 }
 
-describe(resolveLocalDesignTokenColors, () => {
+describe('resolveLocalDesignTokenColors', () => {
   it('resolves concrete, inherited, and chained curly aliases', () => {
     const tokens = [
       entry(['colors', 'red'], 0, { type: 'color', value: red }),

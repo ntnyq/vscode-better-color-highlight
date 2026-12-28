@@ -46,18 +46,22 @@ type ContrastColorPairSelection =
 /**
  * Scan and display workspace colors with optional contrast selection actions.
  */
-export async function showWorkspacePalette(): Promise<void> {
+export async function showWorkspacePalette() {
   const palette = await scanPalette()
+
   if (!palette) {
     return
   }
+
   if (palette.groups.length === 0) {
     await window.showInformationMessage('No colors found in the workspace.')
+
     return
   }
 
   await showWorkspacePaletteQuickPick(palette, async (selection, result) => {
     const role = await selectContrastRole()
+
     if (role === 'background') {
       await checkWorkspaceColorContrast({
         background: selection,
@@ -80,7 +84,7 @@ export async function showWorkspacePalette(): Promise<void> {
  */
 export async function checkWorkspaceColorContrast(
   input: ContrastCommandInput = {},
-): Promise<void> {
+) {
   if (!isContrastCommandInput(input)) {
     return
   }
@@ -91,40 +95,51 @@ export async function checkWorkspaceColorContrast(
 /**
  * Collect missing color selections and display repeatable contrast results.
  */
-async function runWorkspaceColorContrast(
-  input: ContrastCommandInput,
-): Promise<void> {
+async function runWorkspaceColorContrast(input: ContrastCommandInput) {
   const requiresPalette = !input.background || !input.foreground
   const palette =
     input.palette ??
     (requiresPalette ? ((await scanPalette()) ?? undefined) : undefined)
+
   if (requiresPalette && !palette) {
     return
   }
-  if (palette && palette.groups.length === 0) {
+
+  if (palette?.groups.length === 0) {
     await window.showInformationMessage('No colors found in the workspace.')
+
     return
   }
 
   let background = input.background
   let foreground = input.foreground
-  while (true) {
+
+  return selectPair()
+
+  async function selectPair() {
     if (!background || !foreground) {
       if (!palette) {
         return
       }
+
       const selection = await selectContrastColorPair(
         palette,
         background,
         foreground,
       )
+
       if (selection.kind === 'cancel') {
         return
       }
+
       if (selection.kind === 'back') {
         background = undefined
-        continue
+
+        await selectPair()
+
+        return
       }
+
       background = selection.background
       foreground = selection.foreground
     }
@@ -134,19 +149,25 @@ async function runWorkspaceColorContrast(
       foreground,
       Boolean(palette),
     )
+
     if (action === 'cancel') {
       return
     }
+
     if (action === 'background') {
       background = undefined
     }
+
     if (action === 'foreground') {
       foreground = undefined
     }
+
     if (action === 'rerun') {
       background = undefined
       foreground = undefined
     }
+
+    await selectPair()
   }
 }
 
@@ -210,6 +231,7 @@ function isWorkspaceColorGroup(value: unknown): value is WorkspaceColorGroup {
   }
 
   const { presentations } = value
+
   return (
     isString(presentations.alpha) &&
     isString(presentations.hex) &&
@@ -248,33 +270,52 @@ function isNonNegativeInteger(value: unknown): value is number {
  */
 async function selectContrastColorPair(
   palette: WorkspacePaletteResult,
-  background: ContrastColorSelection | undefined,
-  foreground: ContrastColorSelection | undefined,
+  initialBackground: ContrastColorSelection | undefined,
+  initialForeground: ContrastColorSelection | undefined,
 ): Promise<ContrastColorPairSelection> {
+  let foreground = initialForeground
+
+  let background = initialBackground
+
   if (!background) {
     const selection = await selectContrastColor(
       palette,
       'Background',
       Boolean(foreground),
     )
-    if (!selection || selection === 'back') {
-      return { kind: 'cancel' }
+
+    if (selection == null || selection === 'back') {
+      return {
+        kind: 'cancel',
+      }
     }
+
     background = selection
   }
 
   if (!foreground) {
     const selection = await selectContrastColor(palette, 'Foreground', true)
-    if (!selection) {
-      return { kind: 'cancel' }
+
+    if (selection == null) {
+      return {
+        kind: 'cancel',
+      }
     }
+
     if (selection === 'back') {
-      return { kind: 'back' }
+      return {
+        kind: 'back',
+      }
     }
+
     foreground = selection
   }
 
-  return { background, foreground, kind: 'selected' }
+  return {
+    background,
+    foreground,
+    kind: 'selected',
+  }
 }
 
 /**
@@ -283,6 +324,7 @@ async function selectContrastColorPair(
 async function scanPalette(): Promise<WorkspacePaletteResult | null> {
   const scanConfig = createWorkspacePaletteScanConfig(config)
   const workspaceIsTrusted = workspace.isTrusted
+
   try {
     return await window.withProgress(
       {
@@ -294,7 +336,7 @@ async function scanPalette(): Promise<WorkspacePaletteResult | null> {
         scanWorkspacePalette({
           cancellationToken,
           config: scanConfig,
-          onProgress: state => {
+          onProgress(state) {
             progress.report({
               message: `${state.processedFileCount}/${state.totalFileCount} files${state.truncated ? ' (files truncated)' : ''}${state.occurrenceTruncated ? ' (occurrences truncated)' : ''}`,
             })
@@ -305,8 +347,10 @@ async function scanPalette(): Promise<WorkspacePaletteResult | null> {
   } catch (error) {
     if (error instanceof WorkspacePaletteScanConfigurationError) {
       await window.showWarningMessage(error.message)
+
       return null
     }
+
     throw error
   }
 }

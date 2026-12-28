@@ -1,4 +1,5 @@
 import { rgbString } from '../../../shared/color'
+import { isNonEmptyString } from '../../../shared/guards'
 import type { ColorMatch } from '../../detection'
 import { isDartMaterialColorNameAt, parseDartColorSource } from './parser'
 import { findDartColorConstructorRanges, skipDartTrivia } from './scanner'
@@ -32,7 +33,8 @@ export function findDartColors(text: string): ColorMatch[] {
     ...findDartColorConstructors(text),
     ...findFlutterMaterialColors(text),
   ]
-  return matches.sort((left, right) => left.start - right.start)
+
+  return matches.toSorted((left, right) => left.start - right.start)
 }
 
 /**
@@ -74,11 +76,11 @@ export function findDartColorComponentNameStarts(
   let activeConstructorEnd = -1
 
   for (const match of text.matchAll(DART_COLOR_FROM_COMPONENT_REGEX)) {
-    const start = match.index ?? 0
+    const start = match.index
     const end = start + match[0].length
 
     while (
-      constructorRanges[constructorIndex] &&
+      constructorIndex < constructorRanges.length &&
       constructorRanges[constructorIndex].start < start
     ) {
       activeConstructorEnd = Math.max(
@@ -105,6 +107,7 @@ function findDartColorConstructors(text: string): ColorMatch[] {
   for (const { end, start } of findDartColorConstructorRanges(text)) {
     const source = text.slice(start, end)
     const parsed = parseDartColorSource(source)
+
     if (!parsed || parsed.kind === 'material') {
       continue
     }
@@ -135,19 +138,22 @@ function findFlutterMaterialColors(text: string): ColorMatch[] {
   for (const match of text.matchAll(DART_MATERIAL_COLOR_REFERENCE_REGEX)) {
     const prefix = match.groups?.prefix ?? ''
     const source = match.groups?.source
-    if (!source) {
+
+    if (!isNonEmptyString(source)) {
       continue
     }
 
-    const start = (match.index ?? 0) + prefix.length
+    const start = match.index + prefix.length
     const end = start + source.length
     const nextSourceCharacter = text[skipDartTrivia(text, end)]
+
     if (nextSourceCharacter === '.' || nextSourceCharacter === '[') {
       continue
     }
 
     const parsed = parseDartColorSource(source)
-    if (!parsed || parsed.kind !== 'material') {
+
+    if (parsed?.kind !== 'material') {
       continue
     }
 

@@ -10,7 +10,7 @@ import { verifyReleaseCommit } from '../../scripts/verify-release'
 const execute = promisify(execFile)
 let rootDir: string
 
-async function git(...args: string[]): Promise<void> {
+async function git(...args: string[]) {
   await execute('git', args, { cwd: rootDir })
 }
 
@@ -46,6 +46,7 @@ describe('release commit boundary', () => {
 
   it('enforces the commit boundary through the command-line entry', async () => {
     const script = join(import.meta.dirname, '../../scripts/verify-release.ts')
+
     await expect(
       execute(process.execPath, [script], { cwd: rootDir }),
     ).resolves.toMatchObject({ stderr: '' })
@@ -54,24 +55,42 @@ describe('release commit boundary', () => {
       execute(process.execPath, [script], { cwd: rootDir }),
     ).rejects.toMatchObject({
       code: 1,
-      stderr: expect.stringContaining('Commit the complete release changes'),
+      stderr: expect.stringContaining(
+        'Commit the complete release changes',
+      ) as unknown,
     })
   })
 
   it.each(['working', 'staged', 'untracked'])(
     'rejects %s release changes',
     async state => {
-      const name = state === 'untracked' ? 'new-feature.ts' : 'package.json'
+      const name = changedFile(state)
+
       await writeFile(join(rootDir, name), '{"version":"0.10.0"}\n')
-      if (state === 'untracked') {
-        await git('config', 'status.showUntrackedFiles', 'no')
-      }
-      if (state === 'staged') {
-        await git('add', name)
-      }
+
+      await hideUntrackedFiles(state)
+
+      await stageChanges(state, name)
+
       await expect(verifyReleaseCommit(rootDir)).rejects.toThrow(
         'Commit the complete release changes',
       )
     },
   )
 })
+
+async function stageChanges(state: string, name: string) {
+  if (state === 'staged') {
+    await git('add', name)
+  }
+}
+
+async function hideUntrackedFiles(state: string) {
+  if (state === 'untracked') {
+    await git('config', 'status.showUntrackedFiles', 'no')
+  }
+}
+
+function changedFile(state: string) {
+  return state === 'untracked' ? 'new-feature.ts' : 'package.json'
+}

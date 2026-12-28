@@ -15,7 +15,7 @@ const failingDetector: ColorDetector = () => {
 }
 const secondDetector: ColorDetector = () => Promise.resolve([blue])
 
-describe(runColorDetectors, () => {
+describe('runColorDetectors', () => {
   it('flattens successful results and isolates detector failures', async () => {
     const onDetectorError = vi.fn<(message: string) => void>()
     const onDetectorResult =
@@ -77,6 +77,7 @@ describe(runColorDetectors, () => {
       detectors: [() => matches],
       text: '#abc '.repeat(matches.length),
     })
+
     expect(result).toHaveLength(matches.length)
     expect(result.at(-1)).toBe(matches.at(-1))
   })

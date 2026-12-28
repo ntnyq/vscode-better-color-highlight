@@ -11,6 +11,7 @@ import { resolveLessVarDefinition } from '../../engine/strategies/less-vars'
 import { resolveScssVarDefinition } from '../../engine/strategies/scss-vars'
 import { resolveStylusVarDefinition } from '../../engine/strategies/stylus-vars'
 import { resolveTailwindColorDefinition } from '../../engine/strategies/tailwind-theme/definition'
+import { isNonEmptyString } from '../../shared/guards'
 import { logger } from '../../shared/logger'
 import { createWorkspaceReadBudget } from '../../shared/workspace/read-budget'
 
@@ -45,16 +46,19 @@ export async function resolveColorDefinition(
         offset,
         context,
       )
+
       if (androidTarget) {
         return androidTarget
       }
     }
+
     if (!isStructuredTokenLanguage(context.languageId, context.filePath)) {
       const tailwindTarget = await resolveTailwindColorDefinition(
         text,
         offset,
         context,
       )
+
       if (tailwindTarget) {
         return tailwindTarget
       }
@@ -68,41 +72,52 @@ export async function resolveColorDefinition(
       )
     }
 
-    switch (context.languageId) {
-      case 'css': {
-        return await resolveCssDefinition(text, offset, context)
-      }
-      case 'scss': {
-        return (
-          (await resolveScssVarDefinition(text, offset, context)) ??
-          (await resolveCssDefinition(text, offset, context))
-        )
-      }
-      case 'less': {
-        return (
-          (await resolveLessVarDefinition(text, offset, context)) ??
-          (await resolveCssDefinition(text, offset, context))
-        )
-      }
-      case 'stylus':
-      case 'styl': {
-        return await resolveStylusVarDefinition(text, offset, context)
-      }
-      case 'yaml':
-      case 'yml': {
-        return await resolveDesignTokenDocument(
-          parseYamlDesignTokenDocument(text),
-          offset,
-          context,
-        )
-      }
-      default: {
-        return null
-      }
-    }
+    return await resolveByLanguage(context, text, offset)
   } catch (error) {
-    logger.error(`Color definition resolution failed: ${error}`)
+    logger.error(
+      `Color definition resolution failed: ${error instanceof Error ? error.toString() : String(error)}`,
+    )
+
     return null
+  }
+}
+
+async function resolveByLanguage(
+  context: StrategyContext,
+  text: string,
+  offset: number,
+) {
+  switch (context.languageId) {
+    case 'css': {
+      return await resolveCssDefinition(text, offset, context)
+    }
+    case 'scss': {
+      return (
+        (await resolveScssVarDefinition(text, offset, context)) ??
+        (await resolveCssDefinition(text, offset, context))
+      )
+    }
+    case 'less': {
+      return (
+        (await resolveLessVarDefinition(text, offset, context)) ??
+        (await resolveCssDefinition(text, offset, context))
+      )
+    }
+    case 'stylus':
+    case 'styl': {
+      return await resolveStylusVarDefinition(text, offset, context)
+    }
+    case 'yaml':
+    case 'yml': {
+      return await resolveDesignTokenDocument(
+        parseYamlDesignTokenDocument(text),
+        offset,
+        context,
+      )
+    }
+    default: {
+      return null
+    }
   }
 }
 
@@ -127,7 +142,7 @@ function isJsonTokenDocument(languageId: string, filePath?: string): boolean {
   return (
     languageId === 'json' ||
     languageId === 'jsonc' ||
-    Boolean(filePath && /\.tokens(?:$|[?#])/iu.test(filePath))
+    (isNonEmptyString(filePath) && /\.tokens(?:$|[?#])/iu.test(filePath))
   )
 }
 
@@ -148,9 +163,9 @@ async function resolveCssDefinition(
     trustedSelectors,
   })
   const externalDeclarations =
-    context.resolveCssVariablesAcrossFiles &&
-    context.workspaceIsTrusted &&
-    context.filePath
+    context.resolveCssVariablesAcrossFiles === true &&
+    context.workspaceIsTrusted === true &&
+    isNonEmptyString(context.filePath)
       ? await loadCssVarSourceDeclarations({
           filePath: context.filePath,
           paths: context.cssVariablePaths ?? [],

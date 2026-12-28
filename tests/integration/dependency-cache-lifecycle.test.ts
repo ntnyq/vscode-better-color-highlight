@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type * as Vscode from 'vscode'
 import type { ColorDetector, StrategyContext } from '../../src/engine/detection'
 import { findCssVars } from '../../src/engine/strategies/css-vars'
 import { findJsonDesignTokens } from '../../src/engine/strategies/design-tokens/json-strategy'
@@ -7,9 +6,13 @@ import { findScssVars } from '../../src/engine/strategies/scss-vars'
 import { findTailwindThemeColors } from '../../src/engine/strategies/tailwind-theme'
 
 const filesystem = vi.hoisted(() => ({
-  toUri: (value: string) => {
+  toUri(value: string) {
     const url = new URL(value.startsWith('file:') ? value : `file://${value}`)
-    return { fsPath: url.pathname, toString: () => url.href }
+
+    return {
+      fsPath: url.pathname,
+      toString: () => url.href,
+    }
   },
   files: new Map<string, string>(),
   documents: [] as {
@@ -19,30 +22,32 @@ const filesystem = vi.hoisted(() => ({
   }[],
 }))
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      FileType: { File: 1, Directory: 2 },
-      Uri: { file: filesystem.toUri, parse: filesystem.toUri },
-      workspace: {
-        textDocuments: filesystem.documents,
-        fs: {
-          stat: (uri: { fsPath: string }) => {
-            const text = filesystem.files.get(uri.fsPath)
-            if (text === undefined) {
-              throw new Error('missing file')
-            }
-            return Promise.resolve({ type: 1, mtime: 1, size: text.length })
-          },
-          readFile: (uri: { fsPath: string }) =>
-            Promise.resolve(
-              new TextEncoder().encode(filesystem.files.get(uri.fsPath)),
-            ),
-        },
+vi.mock('vscode', () => ({
+  FileType: { File: 1, Directory: 2 },
+  Uri: {
+    file: filesystem.toUri.bind(filesystem),
+    parse: filesystem.toUri.bind(filesystem),
+  },
+  workspace: {
+    textDocuments: filesystem.documents,
+    fs: {
+      stat(uri: { fsPath: string }) {
+        const text = filesystem.files.get(uri.fsPath)
+
+        if (text === undefined) {
+          throw new Error('missing file')
+        }
+
+        return Promise.resolve({ type: 1, mtime: 1, size: text.length })
       },
-    }) as unknown as Partial<typeof Vscode>,
-)
+      readFile(uri: { fsPath: string }) {
+        return Promise.resolve(
+          new TextEncoder().encode(filesystem.files.get(uri.fsPath)),
+        )
+      },
+    },
+  },
+}))
 
 interface DependencyFixture {
   readonly name: string
@@ -97,8 +102,8 @@ const fixtures: DependencyFixture[] = [
     detector: findJsonDesignTokens,
     path: '/repo/theme.json',
     source: '{"brand":{"$type":"color","$ref":"./theme.json#/brand/$value"}}',
-    dependency: color =>
-      JSON.stringify({
+    dependency(color) {
+      return JSON.stringify({
         brand: {
           $type: 'color',
           $value: {
@@ -108,7 +113,8 @@ const fixtures: DependencyFixture[] = [
             ),
           },
         },
-      }),
+      })
+    },
     context: {
       languageId: 'json',
       filePath: 'file:///repo/main.json',
@@ -139,6 +145,7 @@ describe('dependency cache document lifetimes', () => {
           ...context,
           workspaceIsTrusted: true,
         })
+
         return matches.map(match => match.color)
       }
 

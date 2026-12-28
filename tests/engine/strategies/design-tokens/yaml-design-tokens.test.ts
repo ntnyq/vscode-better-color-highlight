@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findYamlDesignTokens } from '../../../../src/engine/strategies/design-tokens/yaml-strategy'
 
-describe(findYamlDesignTokens, () => {
+describe('findYamlDesignTokens', () => {
   it('finds DTCG group root tokens', () => {
     const text = `brand:\n  $type: color\n  $root:\n    $value: { colorSpace: srgb, components: [1, 0, 0] }\n`
 
@@ -66,8 +66,8 @@ accent:
 
     const [match] = findYamlDesignTokens(text)
 
-    expect(match?.color).toBe('rgb(255, 0, 0)')
-    expect(text.slice(match!.start, match!.end)).toBe('[1, 0, 0]')
+    expect(match.color).toBe('rgb(255, 0, 0)')
+    expect(text.slice(match.start, match.end)).toBe('[1, 0, 0]')
   })
 
   it('returns no matches for malformed YAML', () => {
@@ -85,6 +85,7 @@ accent:
     components: [none, ${component}, 0]
     hex: '#00ff00'
 `
+
         expect(findYamlDesignTokens(text)).toStrictEqual([])
       }
     },

@@ -1,3 +1,6 @@
+import { isNonEmptyString } from '../../../shared/guards'
+import { splitTopLevel, splitTopLevelOnce } from './delimiters'
+
 /**
  * Supported utility prefixes, with more specific forms before their shorter
  * matches.
@@ -139,15 +142,18 @@ export function findTailwindColorUtilities(
   if (!COLOR_UTILITY_MARKER_REGEX.test(text)) {
     return []
   }
+
   const utilities: TailwindColorUtility[] = []
   let start = 0
 
   while (start < text.length) {
     let isClassSelector = false
+
     while (start < text.length && START_BOUNDARY_REGEX.test(text[start])) {
       isClassSelector = text[start] === '.'
       start++
     }
+
     if (start >= text.length) {
       break
     }
@@ -160,9 +166,11 @@ export function findTailwindColorUtilities(
       end,
       isClassSelector,
     )
+
     if (utility) {
       utilities.push(utility)
     }
+
     start = end
   }
 
@@ -182,10 +190,12 @@ function findTokenEnd(
 
   for (let index = start; index < text.length; index++) {
     const char = text[index]
+
     if (escaped) {
       escaped = false
       continue
     }
+
     if (char === '\\') {
       escaped = true
     } else if (char === '[') {
@@ -195,8 +205,7 @@ function findTokenEnd(
     } else if (
       HARD_TOKEN_BOUNDARY_REGEX.test(char) ||
       (squareDepth === 0 &&
-        ((isClassSelector && char === ':') ||
-          OUTER_TOKEN_BOUNDARY_REGEX.test(char) ||
+        (isTokenBoundary(isClassSelector, char) ||
           isSelectorRestart(text, start, index)))
     ) {
       return index
@@ -204,6 +213,12 @@ function findTokenEnd(
   }
 
   return text.length
+}
+
+function isTokenBoundary(isClassSelector: boolean, char: string): boolean {
+  return (
+    (isClassSelector && char === ':') || OUTER_TOKEN_BOUNDARY_REGEX.test(char)
+  )
 }
 
 /**
@@ -215,15 +230,18 @@ function isSelectorRestart(
   index: number,
 ): boolean {
   const char = text[index]
+
   if (char === '#') {
     return true
   }
+
   if (char !== '.') {
     return false
   }
 
   const previous = index > start ? text[index - 1] : ''
   const next = text[index + 1] ?? ''
+
   return (
     !DIGIT_REGEX.test(next) || (previous !== '/' && !DIGIT_REGEX.test(previous))
   )
@@ -238,51 +256,47 @@ function parseCandidate(
   end: number,
   isClassSelector = false,
 ): TailwindColorUtility | null {
-  if (
+  if (invalidCandidate(candidate)) {
+    return null
+  }
+
+  const value = decodeSelector(isClassSelector, candidate)
+  const segments = splitTopLevel(value, ':')
+
+  if (!segments || segments.some(segment => !segment)) {
+    return null
+  }
+
+  if (segments.length === 1) {
+    const parsed = parseBody(value)
+
+    return plainUtility(parsed, end, start)
+  }
+
+  const validSuffix = variantSuffixes(segments)
+
+  return parseVariantUtility(segments, validSuffix, start, end)
+}
+
+function plainUtility(
+  parsed: Omit<TailwindColorUtility, 'end' | 'start' | 'variants'> | null,
+  end: number,
+  start: number,
+): TailwindColorUtility | null {
+  return parsed ? { ...parsed, end, start, variants: [] } : null
+}
+
+function decodeSelector(isClassSelector: boolean, candidate: string) {
+  return isClassSelector ? candidate.replaceAll(String.raw`\:`, ':') : candidate
+}
+
+function invalidCandidate(candidate: string) {
+  return (
     !candidate.includes('-') ||
     candidate.startsWith('-') ||
     candidate.includes('${') ||
     candidate.includes('\\${')
-  ) {
-    return null
-  }
-
-  const value = isClassSelector
-    ? candidate.replaceAll(String.raw`\:`, ':')
-    : candidate
-  const segments = splitTopLevel(value, ':')
-  if (!segments || segments.some(segment => !segment)) {
-    return null
-  }
-  if (segments.length === 1) {
-    const parsed = parseBody(value)
-    return parsed ? { ...parsed, end, start, variants: [] } : null
-  }
-  const validSuffix = Array.from({ length: segments.length + 1 }, () => false)
-  validSuffix[segments.length] = true
-  for (let index = segments.length - 1; index >= 0; index--) {
-    validSuffix[index] =
-      validSuffix[index + 1] && isValidVariant(segments[index])
-  }
-
-  let offset = 0
-  let validPrefix = true
-  for (let index = 0; index < segments.length; index++) {
-    const body = segments[index]
-    const parsed = parseBody(body)
-    if (parsed && validPrefix && validSuffix[index + 1]) {
-      return {
-        ...parsed,
-        end: index === segments.length - 1 ? end : start + offset + body.length,
-        start,
-        variants: segments.slice(0, index),
-      }
-    }
-    validPrefix &&= isValidVariant(body)
-    offset += body.length + 1
-  }
-
-  return null
+  )
 }
 
 /**
@@ -294,25 +308,40 @@ function parseBody(
   let body = input
   const hasLeadingImportant = body.startsWith('!')
   const hasTrailingImportant = body.endsWith('!')
+
   if (hasLeadingImportant && hasTrailingImportant) {
     return null
   }
+
   if (hasLeadingImportant) {
     body = body.slice(1)
   }
+
   if (hasTrailingImportant) {
     body = body.slice(0, -1)
   }
+
   if (!body || body.startsWith('!') || body.endsWith('!')) {
     return null
   }
 
+  return parsePrefixedUtility(body, hasLeadingImportant, hasTrailingImportant)
+}
+
+function parsePrefixedUtility(
+  body: string,
+  hasLeadingImportant: boolean,
+  hasTrailingImportant: boolean,
+): ReturnType<typeof parseBody> {
   for (const prefix of COLOR_UTILITY_PREFIXES) {
     const marker = `${prefix}-`
+
     if (!body.startsWith(marker)) {
       continue
     }
+
     const parsed = parseValueAndOpacity(body.slice(marker.length))
+
     return parsed
       ? {
           ...parsed,
@@ -334,90 +363,66 @@ function parseValueAndOpacity(
   input: string,
 ): Pick<TailwindColorUtility, 'kind' | 'opacity' | 'value'> | null {
   const split = splitTopLevelOnce(input, '/')
+
   if (!split) {
     return null
   }
+
   const [rawValue, opacity] = split
+
   if (!rawValue || (opacity !== undefined && !isValidOpacity(opacity))) {
     return null
   }
 
   if (isWrapped(rawValue, '[', ']')) {
     const decoded = decodeArbitraryValue(rawValue.slice(1, -1))
-    const value = decoded.startsWith('color:')
-      ? decoded.slice('color:'.length)
-      : decoded
-    return value && !value.includes('theme(')
-      ? { kind: 'arbitrary', ...(opacity ? { opacity } : {}), value }
-      : null
+
+    return parseArbitraryValue(decoded, opacity)
   }
+
   if (isWrapped(rawValue, '(', ')')) {
     const value = rawValue.slice(1, -1)
-    return CUSTOM_PROPERTY_REGEX.test(value)
-      ? { kind: 'property', ...(opacity ? { opacity } : {}), value }
-      : null
+
+    return propertyValue(value, opacity)
   }
+
   return NAMED_VALUE_REGEX.test(rawValue)
-    ? { kind: 'named', ...(opacity ? { opacity } : {}), value: rawValue }
+    ? {
+        kind: 'named',
+        ...(isNonEmptyString(opacity) ? { opacity } : {}),
+        value: rawValue,
+      }
     : null
 }
 
-/**
- * Split outside balanced brackets and parentheses, respecting escapes.
- */
-function splitTopLevel(value: string, separator: string): string[] | null {
-  const segments: string[] = []
-  let segmentStart = 0
-  let squareDepth = 0
-  let parenthesisDepth = 0
-  let escaped = false
-
-  for (let index = 0; index < value.length; index++) {
-    const char = value[index]
-    if (escaped) {
-      escaped = false
-      continue
-    }
-    if (char === '\\') {
-      escaped = true
-    } else if (char === '[') {
-      squareDepth++
-    } else if (char === ']') {
-      if (--squareDepth < 0) {
-        return null
+function propertyValue(
+  value: string,
+  opacity: string | undefined,
+): Pick<TailwindColorUtility, 'value' | 'kind' | 'opacity'> | null {
+  return CUSTOM_PROPERTY_REGEX.test(value)
+    ? {
+        kind: 'property',
+        ...(isNonEmptyString(opacity) ? { opacity } : {}),
+        value,
       }
-    } else if (char === '(') {
-      parenthesisDepth++
-    } else if (char === ')') {
-      if (--parenthesisDepth < 0) {
-        return null
-      }
-    } else if (
-      char === separator &&
-      squareDepth === 0 &&
-      parenthesisDepth === 0
-    ) {
-      segments.push(value.slice(segmentStart, index))
-      segmentStart = index + 1
-    }
-  }
-
-  if (escaped || squareDepth !== 0 || parenthesisDepth !== 0) {
-    return null
-  }
-  segments.push(value.slice(segmentStart))
-  return segments
+    : null
 }
 
-/**
- * Split into at most two segments outside brackets and parentheses.
- */
-function splitTopLevelOnce(
-  value: string,
-  separator: string,
-): readonly [string, string?] | null {
-  const segments = splitTopLevel(value, separator)
-  return !segments || segments.length > 2 ? null : [segments[0], segments[1]]
+function parseArbitraryValue(
+  decoded: string,
+  opacity: string | undefined,
+): ReturnType<typeof parseValueAndOpacity> {
+  const value = decoded.startsWith('color:')
+    ? decoded.slice('color:'.length)
+    : decoded
+
+  return value && !value.includes('theme(')
+    ? {
+        kind: 'arbitrary',
+        ...(isNonEmptyString(opacity) ? { opacity } : {}),
+        value,
+      }
+    : null
 }
 
 /**
@@ -425,13 +430,17 @@ function splitTopLevelOnce(
  */
 function isValidVariant(variant: string): boolean {
   const split = splitTopLevelOnce(variant, '/')
+
   if (!split) {
     return false
   }
+
   const [base, modifier] = split
+
   if (modifier !== undefined && !isValidVariantPart(modifier, false)) {
     return false
   }
+
   return isValidVariantPart(base, true)
 }
 
@@ -442,8 +451,10 @@ function isValidVariantPart(value: string, allowCompound: boolean): boolean {
   if (isWrapped(value, '[', ']')) {
     return value.length > 2
   }
+
   if (allowCompound) {
     const arbitraryStart = value.indexOf('-[')
+
     if (arbitraryStart > 0) {
       return (
         /^[a-z][\w-]*$/iu.test(value.slice(0, arbitraryStart)) &&
@@ -452,6 +463,7 @@ function isValidVariantPart(value: string, allowCompound: boolean): boolean {
       )
     }
   }
+
   return /^[a-z][\w-]*$/iu.test(value)
 }
 
@@ -462,12 +474,15 @@ function isValidOpacity(value: string): boolean {
   if (!value) {
     return false
   }
+
   if (isWrapped(value, '[', ']')) {
     return value.length > 2
   }
+
   if (isWrapped(value, '(', ')')) {
     return CUSTOM_PROPERTY_REGEX.test(value.slice(1, -1))
   }
+
   return /^(?:\d+(?:\.\d+)?|\.\d+)%?$/u.test(value)
 }
 
@@ -483,8 +498,10 @@ function isWrapped(value: string, open: string, close: string): boolean {
  */
 function decodeArbitraryValue(value: string): string {
   let decoded = ''
+
   for (let index = 0; index < value.length; index++) {
     const char = value[index]
+
     if (char === '\\' && value[index + 1] === '_') {
       decoded += '_'
       index++
@@ -492,5 +509,48 @@ function decodeArbitraryValue(value: string): string {
       decoded += char === '_' ? ' ' : char
     }
   }
+
   return decoded
+}
+
+function variantSuffixes(segments: string[]) {
+  const validSuffix = Array.from({ length: segments.length + 1 }, () => false)
+
+  validSuffix[segments.length] = true
+
+  for (let index = segments.length - 1; index >= 0; index--) {
+    validSuffix[index] =
+      validSuffix[index + 1] && isValidVariant(segments[index])
+  }
+
+  return validSuffix
+}
+
+function parseVariantUtility(
+  segments: string[],
+  validSuffix: boolean[],
+  start: number,
+  end: number,
+): TailwindColorUtility | null {
+  let offset = 0
+  let validPrefix = true
+
+  for (let index = 0; index < segments.length; index++) {
+    const body = segments[index]
+    const parsed = parseBody(body)
+
+    if (parsed && validPrefix && validSuffix[index + 1]) {
+      return {
+        ...parsed,
+        end: index === segments.length - 1 ? end : start + offset + body.length,
+        start,
+        variants: segments.slice(0, index),
+      }
+    }
+
+    validPrefix &&= isValidVariant(body)
+    offset += body.length + 1
+  }
+
+  return null
 }

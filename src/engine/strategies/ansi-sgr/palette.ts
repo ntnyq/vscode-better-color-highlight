@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type { AnsiPaletteOverrides } from '../../detection'
 
 /**
@@ -68,17 +69,24 @@ export function resolveAnsiPaletteColor(
   if (!Number.isInteger(index) || index < 0 || index > 255) {
     return null
   }
+
   if (index < XTERM_ANSI_PALETTE.length) {
     const override = overrides?.[ANSI_PALETTE_NAMES[index]]
-    const overrideColor = override ? parseHexColor(override) : null
+    const overrideColor = isNonEmptyString(override)
+      ? parseHexColor(override)
+      : null
+
     if (overrideColor) {
       return overrideColor
     }
+
     return XTERM_ANSI_PALETTE[index]
   }
+
   // Indices 16–231 form a 6×6×6 cube with blue varying fastest.
   if (index < 232) {
     const offset = index - 16
+
     return [
       COLOR_CUBE_LEVELS[Math.floor(offset / 36)],
       COLOR_CUBE_LEVELS[Math.floor(offset / 6) % 6],
@@ -88,6 +96,7 @@ export function resolveAnsiPaletteColor(
 
   // Indices 232–255 are gray levels from 8 to 238 in steps of 10.
   const level = 8 + (index - 232) * 10
+
   return [level, level, level]
 }
 
@@ -98,6 +107,7 @@ function parseHexColor(value: string): RgbChannels | null {
   const match = value.match(
     /^#(?<red>[\da-f]{2})(?<green>[\da-f]{2})(?<blue>[\da-f]{2})$/iu,
   )
+
   if (!match?.groups) {
     return null
   }

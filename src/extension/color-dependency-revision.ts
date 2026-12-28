@@ -70,66 +70,10 @@ function isRelevantDependency(path: string): boolean {
  */
 export function useColorDependencyRevision(): Readonly<Ref<number>> {
   const revision = ref(0)
-  let watchers: FileSystemWatcher[] = []
-  let watcherDisposables: Disposable[] = []
-  let invalidationTimer: ReturnType<typeof setTimeout> | undefined
-
-  const invalidate = (uri: Pick<Uri, 'path'>) => {
-    if (!isRelevantDependency(uri.path)) {
-      return
-    }
-
-    if (invalidationTimer) {
-      clearTimeout(invalidationTimer)
-    }
-    invalidationTimer = setTimeout(() => {
-      invalidationTimer = undefined
-      revision.value++
-    }, DEPENDENCY_INVALIDATION_DEBOUNCE_MS)
-  }
-
-  const disposeWatcher = () => {
-    if (invalidationTimer) {
-      clearTimeout(invalidationTimer)
-      invalidationTimer = undefined
-    }
-    for (const disposable of watcherDisposables) {
-      disposable.dispose()
-    }
-    watcherDisposables = []
-    for (const watcher of watchers) {
-      watcher.dispose()
-    }
-    watchers = []
-  }
-
-  const stopConfigWatch = watch(
-    () =>
-      JSON.stringify([
-        config.resolveCssVariablesAcrossFiles,
-        config.resolveScssVariablesAcrossFiles,
-        config.resolveDesignTokensAcrossFiles,
-        config.cssVariablePaths,
-        config.scssLoadPaths,
-        config.tailwindStylesheetPaths,
-      ]),
+  const { invalidate, stopConfigWatch, disposeWatcher } = watchDependencies(
     () => {
-      disposeWatcher()
-      if (!isCrossFileResolutionEnabled()) {
-        return
-      }
-
-      const patterns = [COLOR_DEPENDENCY_GLOB, ...getExternalWatcherPatterns()]
-      watchers = patterns.map(pattern =>
-        workspace.createFileSystemWatcher(pattern),
-      )
-      watcherDisposables = watchers.flatMap(watcher => [
-        watcher.onDidChange(invalidate),
-        watcher.onDidCreate(invalidate),
-        watcher.onDidDelete(invalidate),
-      ])
+      revision.value++
     },
-    { immediate: true },
   )
   const invalidateDocument = (document: TextDocument) => {
     if (isCrossFileResolutionEnabled()) {
@@ -163,21 +107,110 @@ export function useColorDependencyRevision(): Readonly<Ref<number>> {
   return revision
 }
 
+function dependencyConfigKey() {
+  return JSON.stringify([
+    config.resolveCssVariablesAcrossFiles,
+    config.resolveScssVariablesAcrossFiles,
+    config.resolveDesignTokensAcrossFiles,
+    config.cssVariablePaths,
+    config.scssLoadPaths,
+    config.tailwindStylesheetPaths,
+  ])
+}
+
+function watchDependencies(onChange: () => void) {
+  let watchers: FileSystemWatcher[] = []
+  let watcherDisposables: Disposable[] = []
+  let invalidationTimer: ReturnType<typeof setTimeout> | undefined
+
+  const invalidate = (uri: Pick<Uri, 'path'>) => {
+    if (!isRelevantDependency(uri.path)) {
+      return
+    }
+
+    if (invalidationTimer) {
+      clearTimeout(invalidationTimer)
+    }
+
+    invalidationTimer = setTimeout(() => {
+      invalidationTimer = undefined
+      onChange()
+    }, DEPENDENCY_INVALIDATION_DEBOUNCE_MS)
+  }
+
+  const disposeWatcher = () => {
+    if (invalidationTimer) {
+      clearTimeout(invalidationTimer)
+      invalidationTimer = undefined
+    }
+
+    for (const disposable of watcherDisposables) {
+      disposable.dispose()
+    }
+
+    watcherDisposables = []
+
+    for (const watcher of watchers) {
+      watcher.dispose()
+    }
+
+    watchers = []
+  }
+
+  const stopConfigWatch = watch(
+    dependencyConfigKey,
+    () => {
+      disposeWatcher()
+
+      if (!isCrossFileResolutionEnabled()) {
+        return
+      }
+
+      const patterns = [COLOR_DEPENDENCY_GLOB, ...getExternalWatcherPatterns()]
+
+      watchers = patterns.map(pattern =>
+        workspace.createFileSystemWatcher(pattern),
+      )
+      watcherDisposables = watchers.flatMap(watcher => [
+        watcher.onDidChange(invalidate),
+        watcher.onDidCreate(invalidate),
+        watcher.onDidDelete(invalidate),
+      ])
+    },
+    { immediate: true },
+  )
+
+  return {
+    invalidate,
+    stopConfigWatch,
+    disposeWatcher,
+  }
+}
+
 /**
  * Build bounded watcher patterns for configured absolute dependency roots.
  */
 function getExternalWatcherPatterns(): RelativePattern[] {
   const sources: { path: string; isDirectory: boolean }[] = []
+
   if (config.resolveScssVariablesAcrossFiles) {
     sources.push(
-      ...config.scssLoadPaths.map(path => ({ path, isDirectory: true })),
+      ...config.scssLoadPaths.map(path => ({
+        path,
+        isDirectory: true,
+      })),
     )
   }
+
   if (config.resolveCssVariablesAcrossFiles) {
     sources.push(
-      ...config.cssVariablePaths.map(path => ({ path, isDirectory: false })),
+      ...config.cssVariablePaths.map(path => ({
+        path,
+        isDirectory: false,
+      })),
     )
   }
+
   sources.push(
     ...config.tailwindStylesheetPaths.map(path => ({
       path,
@@ -187,16 +220,20 @@ function getExternalWatcherPatterns(): RelativePattern[] {
 
   const seen = new Set<string>()
   const patterns: RelativePattern[] = []
+
   for (const source of sources) {
     const pattern = getExternalWatcherPattern(source.path, source.isDirectory)
+
     if (!pattern) {
       continue
     }
 
     const key = `${pattern.basePath}\0${pattern.pattern}`
+
     if (seen.has(key)) {
       continue
     }
+
     seen.add(key)
     patterns.push(
       new RelativePattern(toWatcherUri(pattern.basePath), pattern.pattern),
@@ -218,6 +255,7 @@ function getExternalWatcherPattern(
   }
 
   const normalized = value.replaceAll('\\', '/')
+
   if (isWorkspaceGlob(normalized)) {
     return resolveWorkspaceGlob(normalized)
   }
@@ -229,7 +267,10 @@ function getExternalWatcherPattern(
     }
   }
 
-  return { basePath: normalized, pattern: COLOR_DEPENDENCY_GLOB }
+  return {
+    basePath: normalized,
+    pattern: COLOR_DEPENDENCY_GLOB,
+  }
 }
 
 /**
@@ -238,5 +279,6 @@ function getExternalWatcherPattern(
 function toWatcherUri(value: string): Uri {
   const isUri =
     !/^[a-z]:[/\\]/iu.test(value) && /^[a-z][\d+.a-z-]*:/iu.test(value)
+
   return isUri ? VscodeUri.parse(value) : VscodeUri.file(value)
 }

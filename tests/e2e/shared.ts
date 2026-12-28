@@ -43,8 +43,9 @@ interface HighlightState {
 /**
  * Activate the development extension and assert its runtime state.
  */
-export async function activateExtension(): Promise<void> {
+export async function activateExtension() {
   const extension = extensions.getExtension(EXTENSION_ID)
+
   assertCondition(extension, `Expected ${EXTENSION_ID} to be installed`)
 
   await extension.activate()
@@ -54,7 +55,7 @@ export async function activateExtension(): Promise<void> {
 /**
  * Assert that the extension's public commands are registered.
  */
-export async function assertRequiredCommands(): Promise<void> {
+export async function assertRequiredCommands() {
   const registeredCommands = await commands.getCommands(true)
 
   for (const command of REQUIRED_COMMANDS) {
@@ -68,21 +69,23 @@ export async function assertRequiredCommands(): Promise<void> {
 /**
  * Open a virtual CSS document and assert that real highlighting completes.
  */
-export async function assertInMemoryCssHighlighting(): Promise<void> {
+export async function assertInMemoryCssHighlighting() {
   const document = await workspace.openTextDocument({
     content:
       '.sample { color: #ff0000; background: rgb(0 255 0); border-color: blue; }',
     language: 'css',
   })
+
   await window.showTextDocument(document)
 
   const state = await waitForHighlightState(document.uri.toString(), 3)
+
   assertEqual(state.languageId, 'css', 'Expected CSS highlight state')
   assertEqual(state.colorCount, 3, 'Expected three unique colors')
   assertEqual(
-    JSON.stringify([...state.colors].sort()),
+    JSON.stringify([...state.colors].toSorted()),
     JSON.stringify(
-      ['rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(0, 0, 255)'].sort(),
+      ['rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(0, 0, 255)'].toSorted(),
     ),
     'Expected resolved red, green, and blue colors',
   )
@@ -129,23 +132,25 @@ export async function assertAlphaMarkers() {
  * Verify relative expressions, nested math, variable expansion, and overlap
  * arbitration in the real desktop/Web decoration pipeline.
  */
-export async function assertRelativeColorHighlighting(): Promise<void> {
+export async function assertRelativeColorHighlighting() {
   const document = await workspace.openTextDocument({
     content:
       ':root { --brand: #ff0000; --cap: 128; --opacity: .5; } .sample { color: rgb(from VAR(--brand) min(calc(r / 2), VaR(--cap)) max(g, 0) b); background: alpha(from blue / clamp(0, var(--opacity), 1)); border-color: hwb(from red calc(h + max(60, 120)) w b); }',
     language: 'css',
   })
+
   await window.showTextDocument(document)
   const state = await waitForHighlightState(document.uri.toString(), 4)
+
   assertEqual(
-    JSON.stringify([...state.colors].sort()),
+    JSON.stringify([...state.colors].toSorted()),
     JSON.stringify(
       [
         'rgb(255, 0, 0)',
         'rgb(128, 0, 0)',
         'rgba(0, 0, 255, 0.5)',
         'rgb(0, 255, 0)',
-      ].sort(),
+      ].toSorted(),
     ),
     'Expected complete relative-color expressions',
   )
@@ -155,7 +160,7 @@ export async function assertRelativeColorHighlighting(): Promise<void> {
  * Verify absolute math, legacy commas, variable substitution, and nested
  * color operands through the real desktop, Web, and packaged runtime.
  */
-export async function assertAbsoluteColorHighlighting(): Promise<void> {
+export async function assertAbsoluteColorHighlighting() {
   const document = await workspace.openTextDocument({
     content: `
 :root {
@@ -200,16 +205,18 @@ export async function assertAbsoluteColorHighlighting(): Promise<void> {
 `,
     language: 'css',
   })
+
   await window.showTextDocument(document)
   // Invalid weights leave the two independently detectable named colors.
   const state = await waitForHighlightState(document.uri.toString(), 21)
+
   assertEqual(
     state.colorCount,
     18,
     'Expected eighteen distinct CSS math colors',
   )
   assertEqual(
-    JSON.stringify([...state.colors].sort()),
+    JSON.stringify([...state.colors].toSorted()),
     JSON.stringify(
       [
         'rgb(0, 255, 0)',
@@ -230,7 +237,7 @@ export async function assertAbsoluteColorHighlighting(): Promise<void> {
         'rgba(255, 0, 0, 0.25)',
         'rgb(0, 0, 0)',
         'rgb(18, 52, 86)',
-      ].sort(),
+      ].toSorted(),
     ),
     'Expected complete absolute-color expressions and no invalid math',
   )
@@ -239,7 +246,7 @@ export async function assertAbsoluteColorHighlighting(): Promise<void> {
 /**
  * Enable ANSI matching temporarily and verify object-config palette handling.
  */
-export async function assertInMemoryAnsiHighlighting(): Promise<void> {
+export async function assertInMemoryAnsiHighlighting() {
   const config = workspace.getConfiguration(CONFIG_SECTION)
   const previousEnabledGlobal = config.inspect<boolean>(
     'matchAnsiEscapeCodes',
@@ -251,6 +258,7 @@ export async function assertInMemoryAnsiHighlighting(): Promise<void> {
 
   try {
     const ansiPalette = { red: '#123456' }
+
     await config.update('ansiPalette', ansiPalette, ConfigurationTarget.Global)
     await config.update(
       'matchAnsiEscapeCodes',
@@ -264,9 +272,11 @@ export async function assertInMemoryAnsiHighlighting(): Promise<void> {
       content: String.raw`const value = '\x1b[31m'`,
       language: 'typescript',
     })
+
     await window.showTextDocument(document)
 
     const state = await waitForHighlightState(document.uri.toString(), 1)
+
     assertEqual(state.colorCount, 1, 'Expected one ANSI color')
     assertEqual(
       state.colors[0],
@@ -292,7 +302,7 @@ export async function assertInMemoryAnsiHighlighting(): Promise<void> {
 /**
  * Enable diagnostics temporarily and verify one deterministic CSS pair.
  */
-export async function assertInMemoryContrastDiagnostic(): Promise<void> {
+export async function assertInMemoryContrastDiagnostic() {
   const config = workspace.getConfiguration(CONFIG_SECTION)
   const previousGlobalValue = config.inspect<boolean>(
     'enableContrastDiagnostics',
@@ -314,10 +324,12 @@ export async function assertInMemoryContrastDiagnostic(): Promise<void> {
       content: '.sample { color: #777; background-color: #777; }',
       language: 'css',
     })
+
     await window.showTextDocument(document)
 
     const diagnostics = await waitForDiagnostics(document.uri, 1)
-    const [diagnostic] = diagnostics
+    const diagnostic = diagnostics.at(0)
+
     assertEqual(
       diagnostic?.source,
       'Better Color Highlight',
@@ -388,12 +400,10 @@ export async function waitForHighlightState(
 /**
  * Wait for a configuration value to match structurally within the retry limit.
  */
-export async function waitForConfigValue<T>(
-  key: string,
-  expected: T,
-): Promise<void> {
+export async function waitForConfigValue(key: string, expected: unknown) {
   for (let attempt = 0; attempt < DIAGNOSTIC_WAIT_ATTEMPTS; attempt++) {
-    const value = workspace.getConfiguration(CONFIG_SECTION).get<T>(key)
+    const value = workspace.getConfiguration(CONFIG_SECTION).get<unknown>(key)
+
     if (JSON.stringify(value) === JSON.stringify(expected)) {
       return
     }
@@ -402,7 +412,9 @@ export async function waitForConfigValue<T>(
   }
 
   assertEqual(
-    JSON.stringify(workspace.getConfiguration(CONFIG_SECTION).get<T>(key)),
+    JSON.stringify(
+      workspace.getConfiguration(CONFIG_SECTION).get<unknown>(key),
+    ),
     JSON.stringify(expected),
     `Expected ${key} configuration to update`,
   )
@@ -416,6 +428,7 @@ async function waitForDiagnostics(uri: Uri, expectedCount: number) {
 
   for (let attempt = 0; attempt < DIAGNOSTIC_WAIT_ATTEMPTS; attempt++) {
     latest = languages.getDiagnostics(uri)
+
     if (latest.length === expectedCount) {
       return latest
     }
@@ -438,7 +451,9 @@ export function assertCondition(
   value: unknown,
   message: string,
 ): asserts value {
-  if (!value) {
+  const passed = Boolean(value)
+
+  if (!passed) {
     throw new Error(message)
   }
 }
@@ -450,7 +465,7 @@ export function assertCondition(
  * @param expected - Required value
  * @param message - Failure message
  */
-export function assertEqual<T>(actual: T, expected: T, message: string): void {
+export function assertEqual<T>(actual: T, expected: T, message: string) {
   if (actual !== expected) {
     throw new Error(
       `${message}; expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`,
@@ -463,8 +478,7 @@ export function assertEqual<T>(actual: T, expected: T, message: string): void {
  *
  * @param milliseconds - Delay duration
  */
-export async function wait(milliseconds: number): Promise<void> {
-  /* oxlint-disable-next-line promise/avoid-new -- browser-compatible timer bridge */
+export async function wait(milliseconds: number) {
   await new Promise<void>(resolve => {
     setTimeout(resolve, milliseconds)
   })

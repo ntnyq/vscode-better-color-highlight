@@ -7,6 +7,7 @@ import {
   findSwiftColors,
   parseSwiftColor,
 } from '../../../src/engine/strategies/swift-colors'
+import { requireValue } from '../../require-value'
 
 describe('swift static colors', () => {
   it.each([
@@ -74,9 +75,11 @@ describe('swift static colors', () => {
     'UIColor(white: 0.5, alpha: 1)',
     'UIColor(displayP3Red: 1, green: 0, blue: 0, alpha: 1)',
   ])('round-trips %s after picker edits', source => {
-    const replacement =
-      parseSwiftColor(source)?.format({ r: 64, g: 128, b: 192, a: 0.5 }) ?? ''
+    const replacement = requireValue(
+      parseSwiftColor(source)?.format({ r: 64, g: 128, b: 192, a: 0.5 }),
+    )
     const roundTrip = parseSwiftColor(replacement)?.color
+
     expect(roundTrip?.r).toBeCloseTo(64, 2)
     expect(roundTrip?.g).toBeCloseTo(128, 2)
     expect(roundTrip?.b).toBeCloseTo(192, 2)

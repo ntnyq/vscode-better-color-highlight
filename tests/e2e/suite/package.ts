@@ -9,7 +9,7 @@ import {
 /**
  * Exercise only shipped runtime files after an isolated VSIX installation.
  */
-export async function run(): Promise<void> {
+export async function run() {
   await activateExtension()
   await assertRequiredCommands()
   await assertInMemoryCssHighlighting()

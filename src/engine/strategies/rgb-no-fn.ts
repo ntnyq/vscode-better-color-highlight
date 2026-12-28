@@ -37,9 +37,10 @@ export function findRgbNoFunction(text: string): ColorMatch[] {
   const isInMath = createCssMathContextChecker(text)
 
   for (const m of text.matchAll(RGB_NO_FN_REGEX)) {
-    if (isInMath(m.index ?? 0)) {
+    if (isInMath(m.index)) {
       continue
     }
+
     const [red, green, blue] = m[0].split(/[,\s]+/u)
     const r = Number(red)
     const g = Number(green)
@@ -49,12 +50,13 @@ export function findRgbNoFunction(text: string): ColorMatch[] {
     if (![r, g, b].every(channel => channel >= 0 && channel <= 255)) {
       continue
     }
+
     // Skip likely non-color numbers (e.g. version numbers, dates)
     if (r === 0 && g === 0 && b === 0) {
       continue
     }
 
-    const start = m.index ?? 0
+    const start = m.index
     const end = start + m[0].length
 
     matches.push({

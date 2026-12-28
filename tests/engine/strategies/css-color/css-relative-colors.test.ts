@@ -4,6 +4,7 @@ import {
   formatCssColor,
   parseCssColorExpression,
 } from '../../../../src/engine/strategies/css-color/parser'
+import { requireValue } from '../../../require-value'
 
 describe('static relative CSS colors', () => {
   it.each([
@@ -64,12 +65,14 @@ describe('static relative CSS colors', () => {
     ['oklch', 'l c h'],
   ])('converts the origin into the %s channel space', (name, names) => {
     const parsed = parseCssColorExpression(`${name}(from #336699 ${names})`)
-    expect(parsed && formatCssColor(parsed)).toBe('rgb(51, 102, 153)')
+
+    expect(formatCssColor(requireValue(parsed))).toBe('rgb(51, 102, 153)')
     const components = names.split(' ')
     const mathParsed = parseCssColorExpression(
       `${name}(from #336699 min(${components[0]}) max(${components[1]}, ${components[1]}) clamp(none, ${components[2]}, none))`,
     )
-    expect(mathParsed && formatCssColor(mathParsed)).toBe('rgb(51, 102, 153)')
+
+    expect(formatCssColor(requireValue(mathParsed))).toBe('rgb(51, 102, 153)')
   })
 
   it.each([
@@ -85,14 +88,16 @@ describe('static relative CSS colors', () => {
     'xyz-d65',
   ])('supports relative color() in %s', space => {
     const parsed = parseCssColorExpression(
-      `color(from #336699 ${space} ${space.startsWith('xyz') ? 'x y z' : 'r g b'})`,
+      `color(from #336699 ${space} ${channelList(space)})`,
     )
-    expect(parsed && formatCssColor(parsed)).toBe('rgb(51, 102, 153)')
-    const names = space.startsWith('xyz') ? ['x', 'y', 'z'] : ['r', 'g', 'b']
+
+    expect(formatCssColor(requireValue(parsed))).toBe('rgb(51, 102, 153)')
+    const names = channelNames(space)
     const mathParsed = parseCssColorExpression(
       `color(from #336699 ${space} min(${names[0]}) max(${names[1]}, ${names[1]}) clamp(none, ${names[2]}, none))`,
     )
-    expect(mathParsed && formatCssColor(mathParsed)).toBe('rgb(51, 102, 153)')
+
+    expect(formatCssColor(requireValue(mathParsed))).toBe('rgb(51, 102, 153)')
   })
 
   it.each([
@@ -184,6 +189,7 @@ describe('static relative CSS colors', () => {
     const invalid = `rgb(from red ${component} g b)`
     const valid = 'rgb(from blue min(r, 128) max(g, 0) clamp(0, b, 255))'
     const source = `${invalid}; ${valid}`
+
     expect(parseCssColorExpression(invalid)).toBeNull()
     expect(findColorFunctions(source)).toStrictEqual([
       {
@@ -219,6 +225,7 @@ describe('static relative CSS colors', () => {
 
   it('bounds color and arithmetic nesting without losing adjacent valid colors', () => {
     const nested = `${'rgb(from '.repeat(40)}red${' r g b)'.repeat(40)}`
+
     expect(parseCssColorExpression(nested)).toBeNull()
     expect(
       parseCssColorExpression(
@@ -226,6 +233,7 @@ describe('static relative CSS colors', () => {
       ),
     ).toBeNull()
     const text = `${nested}; rgb(from blue r g b)`
+
     expect(findColorFunctions(text).at(-1)?.color).toBe('rgb(0, 0, 255)')
   })
 
@@ -238,3 +246,11 @@ describe('static relative CSS colors', () => {
     ).toBeNull()
   })
 })
+
+function channelNames(space: string) {
+  return space.startsWith('xyz') ? ['x', 'y', 'z'] : ['r', 'g', 'b']
+}
+
+function channelList(space: string) {
+  return space.startsWith('xyz') ? 'x y z' : 'r g b'
+}

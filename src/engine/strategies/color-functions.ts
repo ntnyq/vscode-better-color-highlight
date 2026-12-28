@@ -1,4 +1,5 @@
 import { hexToRgb, rgbString } from '../../shared/color'
+import { isNonEmptyString } from '../../shared/guards'
 import type { ColorMatch } from '../detection'
 import { arbitrateColorMatches } from '../detection/color-match'
 import {
@@ -40,15 +41,20 @@ export function findColorFunctions(text: string): ColorMatch[] {
   // Only a valid parent can suppress the nested calls inside its range.
   const candidates = scanCssColorFunctions(text)
   let acceptedStart = text.length
+
   for (let index = candidates.length - 1; index >= 0; index--) {
     const candidate = candidates[index]
+
     if (candidate.start >= acceptedStart) {
       continue
     }
+
     const parsed = parseCssColorExpression(candidate.source)
+
     if (!parsed) {
       continue
     }
+
     acceptedStart = candidate.start
     matches.push({
       start: candidate.start,
@@ -59,10 +65,13 @@ export function findColorFunctions(text: string): ColorMatch[] {
 
   const hyprland = findHyprlandRgbaHexColors(text)
   const shorthands = findCssVariableShorthands(text)
+
   if (hyprland.length === 0 && shorthands.length === 0) {
     matches.reverse()
+
     return matches
   }
+
   return arbitrateColorMatches([...matches, ...hyprland, ...shorthands])
 }
 
@@ -79,14 +88,17 @@ export function resolveShorthandColor(
 ): string | null {
   const normalized = value.replaceAll(/!important\b/gu, '').trim()
   const parts = normalized.split(/\s+/u).filter(Boolean)
+
   if (parts.length < 3) {
     return null
   }
 
   let space = inferShorthandSpace(hint)
+
   if (!space) {
     const looksLikeHsl = parts[1]?.endsWith('%') && parts[2]?.endsWith('%')
     const looksLikeRgb = parts.slice(0, 3).every(part => !part.endsWith('%'))
+
     if (looksLikeHsl) {
       space = 'hsl'
     } else if (looksLikeRgb) {
@@ -109,6 +121,7 @@ export function parseShorthandValue(
   space: ShorthandSpace,
 ): string | null {
   const parsed = parseCssColorExpression(`${space}(${value.trim()})`)
+
   return parsed ? formatCssColor(parsed) : null
 }
 
@@ -117,26 +130,34 @@ export function parseShorthandValue(
  */
 function findHyprlandRgbaHexColors(text: string): ColorMatch[] {
   const matches: ColorMatch[] = []
+
   for (const match of text.matchAll(HYPRLAND_RGBA_HEX_REGEX)) {
     const fullMatch = match.groups?.hyprlandRgba
     const hex = match.groups?.hex
-    if (!fullMatch || !hex) {
+
+    if (!isNonEmptyString(fullMatch) || !isNonEmptyString(hex)) {
       continue
     }
-    const start = match.index ?? 0
+
+    const start = match.index
+
     if (start > 0 && /[-\w]/u.test(text[start - 1])) {
       continue
     }
+
     const result = hexToRgb(`#${hex}`)
+
     if (!result) {
       continue
     }
+
     matches.push({
       start,
       end: start + fullMatch.length,
       color: rgbString(result.r, result.g, result.b, result.a),
     })
   }
+
   return matches
 }
 
@@ -145,22 +166,30 @@ function findHyprlandRgbaHexColors(text: string): ColorMatch[] {
  */
 function findCssVariableShorthands(text: string): ColorMatch[] {
   const matches: ColorMatch[] = []
+
   for (const match of text.matchAll(CSS_VAR_SHORTHAND_REGEX)) {
     const propertyName = match.groups?.propName
     const value = match.groups?.value
-    if (!propertyName || !value) {
+
+    if (!isNonEmptyString(propertyName) || !isNonEmptyString(value)) {
       continue
     }
+
     // Bound candidate lengths here; the CSS parser validates numeric syntax.
     const space = inferShorthandSpace(propertyName)
+
     if (!space) {
       continue
     }
+
     const color = parseShorthandValue(value, space)
-    if (!color) {
+
+    if (!isNonEmptyString(color)) {
       continue
     }
-    const start = match.index ?? 0
+
+    const start = match.index
+
     matches.push({
       start,
       end: start + match[0].length,
@@ -168,6 +197,7 @@ function findCssVariableShorthands(text: string): ColorMatch[] {
       editMode: 'read-only',
     })
   }
+
   return matches
 }
 
@@ -175,11 +205,22 @@ function findCssVariableShorthands(text: string): ColorMatch[] {
  * Infer a shorthand color space from a variable name suffix.
  */
 function inferShorthandSpace(name?: string): ShorthandSpace | null {
-  if (!name) {
+  if (!isNonEmptyString(name)) {
     return null
   }
+
   const match = name
     .toLowerCase()
     .match(/(?:^|[-_])(?<space>oklch|oklab|rgb|hsl|lch|lab)$/u)
-  return (match?.groups?.space as ShorthandSpace | undefined) ?? null
+
+  const space = match?.groups?.space
+
+  return space === 'hsl' ||
+    space === 'lab' ||
+    space === 'lch' ||
+    space === 'oklab' ||
+    space === 'oklch' ||
+    space === 'rgb'
+    ? space
+    : null
 }

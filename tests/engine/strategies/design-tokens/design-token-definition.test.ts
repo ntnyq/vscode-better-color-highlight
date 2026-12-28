@@ -4,7 +4,6 @@ import { resolveDesignTokenColors } from '../../../../src/engine/strategies/desi
 import { parseJsonDesignTokenDocument } from '../../../../src/engine/strategies/design-tokens/json-document'
 import { resolveLocalDesignTokenColors } from '../../../../src/engine/strategies/design-tokens/resolver'
 import { parseYamlDesignTokenDocument } from '../../../../src/engine/strategies/design-tokens/yaml-document'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
 
 interface FileState {
   documentVersion?: number
@@ -15,20 +14,25 @@ interface FileState {
 
 const { files, readFileMock, statFileMock } = vi.hoisted(() => {
   const hoistedFiles = new Map<string, FileState>()
+
   return {
     files: hoistedFiles,
     readFileMock: vi.fn<(filePath: string) => Promise<string>>(filePath => {
       const file = hoistedFiles.get(filePath)
+
       if (!file) {
         throw new Error(`Missing file: ${filePath}`)
       }
+
       return Promise.resolve(file.text)
     }),
     statFileMock: vi.fn<(filePath: string) => Promise<FileState>>(filePath => {
       const file = hoistedFiles.get(filePath)
+
       if (!file) {
         throw new Error(`Missing file: ${filePath}`)
       }
+
       return Promise.resolve(file)
     }),
   }
@@ -36,17 +40,16 @@ const { files, readFileMock, statFileMock } = vi.hoisted(() => {
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      readWorkspaceFile: readFileMock,
-      statWorkspaceFile: statFileMock,
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+  async importActual => ({
+    ...(await importActual()),
+    readWorkspaceFile: readFileMock,
+    statWorkspaceFile: statFileMock,
+  }),
 )
 
 const red = { colorSpace: 'srgb', components: [1, 0, 0] }
 
-describe(resolveDesignTokenDefinition, () => {
+describe('resolveDesignTokenDefinition', () => {
   it.each([
     {
       name: 'JSON',
@@ -94,6 +97,7 @@ semantic:
     const targetStart = testCase.text.indexOf(testCase.target)
 
     const filePath = `/workspace/tokens.${testCase.name.toLowerCase()}`
+
     expect(
       resolveDesignTokenDefinition(document, usageStart + 2, { filePath }),
     ).toStrictEqual({
@@ -147,6 +151,7 @@ semantic:
       text.indexOf('#/brand') + 2,
       options,
     )
+
     expect(escaped).toMatchObject({
       targetSelectionRange: rangeOf(text, '~red'),
     })
@@ -156,6 +161,7 @@ semantic:
       text.indexOf('#/group') + 2,
       options,
     )
+
     expect(rooted).toMatchObject({
       targetSelectionRange: rangeOf(text, '$root'),
     })
@@ -334,6 +340,7 @@ color:
     $type: color
     $value: { colorSpace: srgb, components: [1, 0, 0] }
 `
+
     setFile('/workspace/palette.yaml', dependency)
     const text = JSON.stringify({
       brand: {
@@ -361,6 +368,7 @@ color:
     const dependency = JSON.stringify({
       brand: { $type: 'color', $value: red },
     })
+
     setFile('/workspace/palette.json', dependency)
     const text = `$type: color
 $ref: './palette.json#/brand/$value'
@@ -411,6 +419,7 @@ $ref: './palette.json#/brand/$value'
       './dimensions.json#/spacing/$value',
     ]) {
       const text = JSON.stringify({ alias: { $ref: reference } })
+
       await expect(
         resolveDesignTokenDefinition(
           parseJsonDesignTokenDocument(text)!,
@@ -484,6 +493,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
     $type: color
     $value: { colorSpace: srgb, components: [1, 0, 0] }
 `
+
     setFile('/workspace/root-token.yaml', dependency)
     const text = JSON.stringify({
       alias: { $ref: './root-token.yaml#/group/$root/$value' },
@@ -528,6 +538,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
         },
       )
       const resolution = Promise.resolve(result)
+
       await expect(resolution).resolves.toBeNull()
     }
 
@@ -540,6 +551,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
     const first = JSON.stringify({
       oldBrand: { $type: 'color', $value: red },
     })
+
     setFile(dependencyPath, first, undefined, 1)
     const root = JSON.stringify({
       alias: { $ref: './palette.json#/oldBrand/$value' },
@@ -566,6 +578,7 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
     const second = JSON.stringify({
       newBrand: { $type: 'color', $value: red },
     })
+
     setFile(dependencyPath, second, undefined, 2)
     const changedRoot = root.replaceAll('oldBrand', 'newBrand')
     const resolved = await resolveDesignTokenDefinition(
@@ -586,13 +599,17 @@ $value: { colorSpace: srgb, components: [1, 0, 0] }
  */
 function rangeOf(text: string, value: string) {
   const start = text.indexOf(value)
-  return { start, end: start + value.length }
+
+  return {
+    start,
+    end: start + value.length,
+  }
 }
 
 /**
  * Clear in-memory files and their read and stat mock history.
  */
-function resetFiles(): void {
+function resetFiles() {
   files.clear()
   readFileMock.mockClear()
   statFileMock.mockClear()
@@ -606,7 +623,7 @@ function setFile(
   text: string,
   explicitSize?: number,
   documentVersion?: number,
-): void {
+) {
   files.set(filePath, {
     documentVersion,
     mtimeMs: 1,

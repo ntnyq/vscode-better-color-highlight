@@ -7,7 +7,6 @@ import {
   resolve,
 } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
 
 const fileStats = new Map<string, { mtimeMs: number; size: number }>()
 const fileTexts = new Map<string, string>()
@@ -18,6 +17,7 @@ const existsMock = vi.fn<(filePath: string) => Promise<boolean>>(filePath =>
 const readFileMock = vi.fn<(filePath: unknown) => Promise<string>>(filePath => {
   const normalizedFilePath = String(filePath)
   const text = fileTexts.get(normalizedFilePath)
+
   if (text === undefined) {
     throw new Error(`Missing file: ${normalizedFilePath}`)
   }
@@ -29,6 +29,7 @@ const statMock = vi.fn<
 >(filePath => {
   const normalizedFilePath = String(filePath)
   const stats = fileStats.get(normalizedFilePath)
+
   if (!stats) {
     throw new Error(`Missing file: ${normalizedFilePath}`)
   }
@@ -38,20 +39,20 @@ const statMock = vi.fn<
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      basenameWorkspacePath: basename,
-      dirnameWorkspacePath: dirname,
-      extnameWorkspacePath: extname,
-      isAbsoluteWorkspacePath: isAbsolute,
-      joinWorkspacePath: join,
-      readWorkspaceFile: readFileMock,
-      resolveWorkspacePath: (baseFilePath: string, value: string) =>
-        isAbsolute(value) ? value : resolve(dirname(baseFilePath), value),
-      statWorkspaceFile: statMock,
-      workspacePathExists: existsMock,
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+  async importActual => ({
+    ...(await importActual()),
+    basenameWorkspacePath: basename,
+    dirnameWorkspacePath: dirname,
+    extnameWorkspacePath: extname,
+    isAbsoluteWorkspacePath: isAbsolute,
+    joinWorkspacePath: join,
+    readWorkspaceFile: readFileMock,
+    resolveWorkspacePath(baseFilePath: string, value: string) {
+      return isAbsolute(value) ? value : resolve(dirname(baseFilePath), value)
+    },
+    statWorkspaceFile: statMock,
+    workspacePathExists: existsMock,
+  }),
 )
 
 describe('scss variable dependency cache', () => {
@@ -135,6 +136,7 @@ describe('scss variable dependency cache', () => {
       text.indexOf('tokens.$brand'),
       context,
     )
+
     expect(definition?.targetFilePath).toBe(tokensPath)
     expect(readFileMock).toHaveBeenCalledTimes(1)
 
@@ -173,7 +175,7 @@ describe('scss variable dependency cache', () => {
     const text = '@use "tokens";\n.button { color: tokens.$brand; }\n'
 
     existsMock.mockImplementation(filePath =>
-      Promise.resolve(String(filePath) === tokensPath),
+      Promise.resolve(filePath === tokensPath),
     )
     fileStats.set(tokensPath, {
       mtimeMs: 1,
@@ -239,6 +241,7 @@ describe('scss variable dependency cache', () => {
     const { findScssVars } =
       await import('../../../../src/engine/strategies/scss-vars')
     const dir = '/tmp/better-color-scss-budget'
+
     for (const [name, color] of [
       ['one', '#111111'],
       ['two', '#222222'],
@@ -246,9 +249,11 @@ describe('scss variable dependency cache', () => {
     ]) {
       const filePath = join(dir, `_${name}.scss`)
       const fileText = `$brand: ${color};\n`
+
       fileTexts.set(filePath, fileText)
       fileStats.set(filePath, { mtimeMs: 1, size: fileText.length })
     }
+
     const text = [
       '@use "_one.scss";',
       '@use "_two.scss";',
@@ -293,10 +298,12 @@ describe('scss variable dependency cache', () => {
     const entryPath = join(dir, 'entry.scss')
     const text = '@use "tokens";\n.a { color: tokens.$brand; }\n'
     const tokenText = '$brand: #336699;\n'
+
     fileTexts.set(tokensPath, tokenText)
     fileStats.set(tokensPath, { mtimeMs: 1, size: tokenText.length })
 
     const exhaustedBudget = createTestBudget(1)
+
     exhaustedBudget.tryClaim(join(dir, 'already-claimed.scss'))
     await expect(
       findScssVars(text, {
@@ -311,6 +318,7 @@ describe('scss variable dependency cache', () => {
     expect(readFileMock).not.toHaveBeenCalled()
 
     const repeatedBudget = createTestBudget(1)
+
     repeatedBudget.tryClaim(tokensPath)
     await expect(
       findScssVars(text, {
@@ -332,15 +340,19 @@ describe('scss variable dependency cache', () => {
  */
 function createTestBudget(maximum: number) {
   const claimed = new Set<string>()
+
   return {
     tryClaim(identity: string) {
       if (claimed.has(identity)) {
         return true
       }
+
       if (claimed.size >= maximum) {
         return false
       }
+
       claimed.add(identity)
+
       return true
     },
   }

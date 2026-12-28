@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import packageManifest from '../../package.json' with { type: 'json' }
 import { scopedConfigs } from '../../src/meta'
 
-describe('marketplace preview', () => {
+describe('Marketplace preview', () => {
   it('links the three screenshots before the command reference', async () => {
     const readme = await readFile('README.md', 'utf8')
     const intro = readme.split('## ⌨️ Commands')[0]
@@ -25,12 +25,7 @@ describe('marketplace preview', () => {
 
 describe('readme generated config documentation', () => {
   it('keeps hover-only editing commands out of the Command Palette', async () => {
-    const manifest = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        commands: { command: string }[]
-        menus?: { commandPalette: { command: string; when: string }[] }
-      }
-    }
+    const manifest = packageManifest
     const hoverCommands = [
       'color-highlight.replaceColorAsHex',
       'color-highlight.replaceColorAsRgb',
@@ -38,12 +33,14 @@ describe('readme generated config documentation', () => {
       'color-highlight.replaceColorAsOklch',
       'color-highlight.adjustColorAlpha',
     ]
-    expect(manifest.contributes.menus?.commandPalette).toHaveLength(5)
+
+    expect(manifest.contributes.menus.commandPalette).toHaveLength(5)
+
     for (const command of hoverCommands) {
       expect(manifest.contributes.commands).toContainEqual(
         expect.objectContaining({ command }),
       )
-      expect(manifest.contributes.menus?.commandPalette).toContainEqual({
+      expect(manifest.contributes.menus.commandPalette).toContainEqual({
         command,
         when: 'false',
       })
@@ -51,11 +48,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('contributes the workspace palette and contrast commands', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        commands: { command: string; title: string }[]
-      }
-    }
+    const packageJson = packageManifest
 
     expect(packageJson.contributes.commands).toStrictEqual(
       expect.arrayContaining([
@@ -79,13 +72,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('documents the opt-in native color picker setting', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        configuration: {
-          properties: Record<string, { default: unknown; type: string }>
-        }
-      }
-    }
+    const packageJson = packageManifest
     const readme = await readFile('README.md', 'utf8')
 
     expect(
@@ -102,21 +89,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('documents opt-in ANSI SGR highlighting and palette overrides', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        configuration: {
-          properties: Record<
-            string,
-            {
-              additionalProperties?: boolean
-              default: unknown
-              properties?: Record<string, { pattern?: string; type: string }>
-              type: string
-            }
-          >
-        }
-      }
-    }
+    const packageJson = packageManifest
     const properties = packageJson.contributes.configuration.properties
     const readme = await readFile('README.md', 'utf8')
 
@@ -131,7 +104,7 @@ describe('readme generated config documentation', () => {
       }),
     )
     expect(
-      properties['color-highlight.ansiPalette'].properties?.red,
+      properties['color-highlight.ansiPalette'].properties.red,
     ).toStrictEqual(
       expect.objectContaining({
         pattern: '^#[0-9a-fA-F]{6}$',
@@ -147,13 +120,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('exposes bounded workspace palette glob settings', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        configuration: {
-          properties: Record<string, { default: unknown; type: string }>
-        }
-      }
-    }
+    const packageJson = packageManifest
     const properties = packageJson.contributes.configuration.properties
 
     expect(properties['color-highlight.workspacePaletteInclude']).toStrictEqual(
@@ -173,13 +140,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('documents opt-in contrast diagnostics', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        configuration: {
-          properties: Record<string, { default: unknown; type: string }>
-        }
-      }
-    }
+    const packageJson = packageManifest
     const readme = await readFile('README.md', 'utf8')
 
     expect(
@@ -256,13 +217,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('documents default-on contextual color navigation', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        configuration: {
-          properties: Record<string, { default: unknown; type: string }>
-        }
-      }
-    }
+    const packageJson = packageManifest
     const readme = await readFile('README.md', 'utf8')
 
     expect(
@@ -296,16 +251,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('documents DTCG, YAML, and opt-in cross-file token resolution', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      capabilities: {
-        untrustedWorkspaces: { restrictedConfigurations: string[] }
-      }
-      contributes: {
-        configuration: {
-          properties: Record<string, { default: unknown; type: string }>
-        }
-      }
-    }
+    const packageJson = packageManifest
     const readme = await readFile('README.md', 'utf8')
 
     expect(
@@ -334,21 +280,7 @@ describe('readme generated config documentation', () => {
   })
 
   it('documents Tailwind v3/v4 settings and bounded theme loading', async () => {
-    const packageJson = JSON.parse(await readFile('package.json', 'utf8')) as {
-      contributes: {
-        configuration: {
-          properties: Record<
-            string,
-            {
-              default: unknown
-              enum?: string[]
-              items?: { type: string }
-              type: string
-            }
-          >
-        }
-      }
-    }
+    const packageJson = packageManifest
     const properties = packageJson.contributes.configuration.properties
     const readme = await readFile('README.md', 'utf8')
 

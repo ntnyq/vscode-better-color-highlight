@@ -14,8 +14,9 @@ import { assertCondition, assertEqual, waitForConfigValue } from './shared.ts'
  * Exercise resource discovery and definition links using the host filesystem:
  * local files on desktop and the test server's virtual filesystem on Web.
  */
-export async function assertAndroidResourceNavigation(): Promise<void> {
+export async function assertAndroidResourceNavigation() {
   const folder = workspace.workspaceFolders?.[0]
+
   assertCondition(folder, 'Android navigation requires a test workspace')
   assertCondition(workspace.isTrusted, 'Expected a trusted test workspace')
   const root = Uri.joinPath(folder.uri, `.android-navigation-e2e-${Date.now()}`)
@@ -33,7 +34,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
 
   async function definitions(document: TextDocument): Promise<LocationLink[]> {
     return (
-      (await commands.executeCommand<LocationLink[]>(
+      (await commands.executeCommand<LocationLink[] | undefined>(
         'vscode.executeDefinitionProvider',
         document.uri,
         document.positionAt(source.indexOf('@color/alias') + 8),
@@ -60,11 +61,14 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
       'Expected intact resource fixture',
     )
     const document = await workspace.openTextDocument(layoutUri)
+
     await languages.setTextDocumentLanguage(document, 'xml')
     await window.showTextDocument(document)
     const links = await definitions(document)
+
     assertEqual(links.length, 1, 'Expected one Android resource definition')
     const [link] = links
+
     assertEqual(
       link.targetUri.toString(),
       colorsUri.toString(),
@@ -80,6 +84,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
       'Expected precise reference',
     )
     const target = await workspace.openTextDocument(colorsUri)
+
     assertCondition(
       target.getText() !== colors,
       'Expected the host to normalize mixed line endings',
@@ -100,6 +105,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
     )
 
     const targetEditor = await window.showTextDocument(target)
+
     assertCondition(
       await targetEditor.edit(builder =>
         builder.insert(target.positionAt(0), '\n\n'),
@@ -107,6 +113,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
       'Expected unsaved target edit',
     )
     const moved = await definitions(document)
+
     assertEqual(moved.length, 1, 'Expected link after unsaved edit')
     assertCondition(
       moved[0].targetSelectionRange,
@@ -123,6 +130,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
       '<resources><color name="brand">#000</color></resources>',
     )
     const qualified = await definitions(document)
+
     assertEqual(
       qualified.length,
       0,
@@ -130,6 +138,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
     )
     await workspace.fs.delete(qualifierUri)
     const restored = await definitions(document)
+
     assertEqual(
       restored.length,
       1,
@@ -146,12 +155,14 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
       'Expected cyclic alias edit',
     )
     const cyclic = await definitions(document)
+
     assertEqual(
       cyclic.length,
       0,
       'Unsaved alias cycles must not produce a target',
     )
     const targetLength = target.getText().length
+
     assertCondition(
       await targetEditor.edit(builder =>
         builder.replace(
@@ -168,6 +179,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
     )
     await waitForConfigValue('enableColorNavigation', false)
     const disabled = await definitions(document)
+
     assertEqual(disabled.length, 0, 'Navigation setting must be honored')
   } finally {
     await config.update(
@@ -176,6 +188,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
       ConfigurationTarget.Global,
     )
     await waitForConfigValue('enableColorNavigation', previousEffective)
+
     for (const document of workspace.textDocuments) {
       if (document.uri.toString().startsWith(`${root.toString()}/`)) {
         await window.showTextDocument(document)
@@ -184,6 +197,7 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
         )
       }
     }
+
     await workspace.fs.delete(root, { recursive: true })
   }
 }
@@ -191,12 +205,14 @@ export async function assertAndroidResourceNavigation(): Promise<void> {
 /**
  * Create a resource fixture on the desktop or virtual Web filesystem.
  */
-async function write(uri: Uri, text: string): Promise<void> {
+async function write(uri: Uri, text: string) {
   const parent = Uri.joinPath(uri, '..')
+
   try {
     await workspace.fs.stat(parent)
   } catch {
     await workspace.fs.createDirectory(parent)
   }
+
   await workspace.fs.writeFile(uri, new TextEncoder().encode(text))
 }

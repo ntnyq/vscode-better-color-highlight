@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { findAnsiSgrColors } from '../../../src/engine/strategies/ansi-sgr'
+import { isNonEmptyString } from '../../../src/shared/guards'
 
-describe(findAnsiSgrColors, () => {
+describe('findAnsiSgrColors', () => {
   it('detects a standard ANSI foreground color', () => {
     const text = String.raw`error: \x1b[31mfailed\x1b[0m`
 
@@ -121,18 +122,7 @@ describe(findAnsiSgrColors, () => {
       const text = String.raw`\x1b[${parameters}m`
       const matches = findAnsiSgrColors(text, { languageId: 'plaintext' })
 
-      expect(matches).toStrictEqual(
-        color
-          ? [
-              {
-                start: 0,
-                end: text.length,
-                color,
-                editMode: 'read-only',
-              },
-            ]
-          : [],
-      )
+      expect(matches).toStrictEqual(expectedMatches(color, text))
     },
   )
 
@@ -179,3 +169,19 @@ describe(findAnsiSgrColors, () => {
     )
   })
 })
+
+function expectedMatches(
+  color: string | null,
+  text: string,
+): { start: number; end: number; color: string; editMode: string }[] {
+  return isNonEmptyString(color)
+    ? [
+        {
+          start: 0,
+          end: text.length,
+          color,
+          editMode: 'read-only',
+        },
+      ]
+    : []
+}

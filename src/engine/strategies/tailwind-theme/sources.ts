@@ -1,4 +1,6 @@
 import { STYLE_LANGUAGES } from '../../../shared/constants'
+import { isNonEmptyString, isCancelled } from '../../../shared/guards'
+import { visitInOrder } from '../../../shared/sequential'
 import {
   extnameWorkspacePath,
   findWorkspaceFiles,
@@ -11,7 +13,9 @@ import {
   statWorkspaceFile,
   workspacePathIsDirectory,
 } from '../../../shared/workspace/file-system'
+import { exceedsReadBudget } from '../../../shared/workspace/read-budget'
 import type { WorkspaceReadBudget } from '../../../shared/workspace/read-budget'
+import type { WorkspaceFileStat } from '../../../shared/workspace/types'
 import type { CancellationSignal, StrategyContext } from '../../detection'
 import {
   isEmbeddedStyleFilePath,
@@ -81,7 +85,7 @@ interface ThemeLoadState {
   /**
    * Number of external files claimed for traversal, including failed reads.
    */
-  fileCount: number
+  readonly fileCount: number
 
   /**
    * Canonical paths already visited or reserved to prevent repeated traversal.
@@ -114,18 +118,34 @@ export async function loadTailwindThemeSources(
   const currentSource = parseTailwindThemeSource(text, context.filePath)
   const sources: ParsedTailwindThemeSource[] = []
   const paths = context.tailwindStylesheetPaths ?? []
-  if (!context.workspaceIsTrusted || !context.filePath || paths.length === 0) {
+
+  if (
+    context.workspaceIsTrusted !== true ||
+    !isNonEmptyString(context.filePath) ||
+    paths.length === 0
+  ) {
     return [currentSource]
   }
-  if (context.signal?.isCancellationRequested) {
+
+  if (isCancelled(context.signal)) {
     return []
   }
 
   const seen = new Set<string>()
+
   if (supportsCurrentDocumentDirectives(context)) {
     seen.add(getWorkspacePathIdentity(context.filePath))
   }
-  const state: ThemeLoadState = { context, fileCount: 0, seen, sources }
+
+  const initialCount = seen.size
+  const state: ThemeLoadState = {
+    context,
+    get fileCount() {
+      return seen.size - initialCount
+    },
+    seen,
+    sources,
+  }
 
   if (
     supportsCurrentDocumentDirectives(context) &&
@@ -151,19 +171,32 @@ async function loadCurrentTailwindDirectives(
   source: ParsedTailwindThemeSource,
 ): Promise<boolean> {
   const { context } = state
-  for (const directive of source.directives) {
-    if (context.signal?.isCancellationRequested) {
-      return true
-    }
-    const dependency = resolveRelativeCssSpecifier(
-      context.filePath ?? '',
-      directive.specifier,
-    )
-    if (dependency) {
-      await visitTailwindThemeSource(state, dependency, 1)
-    }
+
+  const directiveResult = await visitInOrder(
+    source.directives,
+    async directive => {
+      if (isCancelled(context.signal)) {
+        return true
+      }
+
+      const dependency = resolveRelativeCssSpecifier(
+        context.filePath ?? '',
+        directive.specifier,
+      )
+
+      if (isNonEmptyString(dependency)) {
+        await visitTailwindThemeSource(state, dependency, 1)
+      }
+
+      return undefined
+    },
+  )
+
+  if (directiveResult !== undefined) {
+    return directiveResult
   }
-  return context.signal?.isCancellationRequested === true
+
+  return isCancelled(context.signal)
 }
 
 /**
@@ -175,28 +208,50 @@ async function loadConfiguredTailwindPaths(
   paths: readonly string[],
 ): Promise<boolean> {
   const { context } = state
-  for (const configuredPath of paths) {
-    if (
-      context.signal?.isCancellationRequested ||
-      state.fileCount >= MAX_THEME_FILES
-    ) {
-      return context.signal?.isCancellationRequested === true
-    }
-    const candidates = await expandConfiguredPath(
-      baseFilePath,
-      configuredPath,
-      MAX_THEME_FILES - state.fileCount,
-      context.workspaceReadBudget,
-      context.signal,
-    )
-    for (const candidate of candidates) {
-      if (context.signal?.isCancellationRequested) {
-        return true
+
+  const configuredPathResult = await visitInOrder(
+    paths,
+    async configuredPath => {
+      if (isCancelled(context.signal) || state.fileCount >= MAX_THEME_FILES) {
+        return isCancelled(context.signal)
       }
-      await visitTailwindThemeSource(state, candidate, 0)
-    }
+
+      const candidates = await expandConfiguredPath(
+        baseFilePath,
+        configuredPath,
+        {
+          limit: MAX_THEME_FILES - state.fileCount,
+          workspaceReadBudget: context.workspaceReadBudget,
+          signal: context.signal,
+        },
+      )
+
+      const candidateResult = await visitInOrder(
+        candidates,
+        async candidate => {
+          if (isCancelled(context.signal)) {
+            return true
+          }
+
+          await visitTailwindThemeSource(state, candidate, 0)
+
+          return undefined
+        },
+      )
+
+      if (candidateResult !== undefined) {
+        return candidateResult
+      }
+
+      return undefined
+    },
+  )
+
+  if (configuredPathResult !== undefined) {
+    return configuredPathResult
   }
-  return context.signal?.isCancellationRequested === true
+
+  return isCancelled(context.signal)
 }
 
 /**
@@ -206,54 +261,81 @@ async function visitTailwindThemeSource(
   state: ThemeLoadState,
   filePath: string,
   depth: number,
-): Promise<void> {
+) {
   const { context } = state
-  if (context.signal?.isCancellationRequested) {
+
+  if (isCancelled(context.signal)) {
     return
   }
+
   const identity = getWorkspacePathIdentity(filePath)
-  if (
-    state.fileCount >= MAX_THEME_FILES ||
-    state.seen.has(identity) ||
-    !isCssPath(filePath)
-  ) {
+
+  if (skipThemeSource(state, identity, filePath)) {
     return
   }
+
   state.seen.add(identity)
-  state.fileCount++
 
   const sourceText = await readCachedSource(
     filePath,
     context.workspaceReadBudget,
     context.signal,
   )
-  if (context.signal?.isCancellationRequested || sourceText === null) {
+
+  if (isCancelled(context.signal) || sourceText === null) {
     return
   }
+
   const source = {
     ...parseTailwindThemeSource(sourceText, filePath),
     sourceText,
   }
+
   if (depth < MAX_IMPORT_DEPTH) {
-    for (const directive of source.directives) {
-      if (context.signal?.isCancellationRequested) {
-        return
-      }
-      if (state.fileCount >= MAX_THEME_FILES) {
-        break
-      }
-      const dependency = resolveRelativeCssSpecifier(
-        filePath,
-        directive.specifier,
-      )
-      if (dependency) {
-        await visitTailwindThemeSource(state, dependency, depth + 1)
-      }
+    const directiveResult = await visitInOrder(
+      source.directives,
+      async directive => {
+        if (isCancelled(context.signal)) {
+          return true
+        }
+
+        if (state.fileCount >= MAX_THEME_FILES) {
+          return 'stop' as const
+        }
+
+        const dependency = resolveRelativeCssSpecifier(
+          filePath,
+          directive.specifier,
+        )
+
+        if (isNonEmptyString(dependency)) {
+          await visitTailwindThemeSource(state, dependency, depth + 1)
+        }
+
+        return undefined
+      },
+    )
+
+    if (directiveResult !== undefined && directiveResult !== 'stop') {
+      return
     }
   }
-  if (!context.signal?.isCancellationRequested) {
+
+  if (!isCancelled(context.signal)) {
     state.sources.push(source)
   }
+}
+
+function skipThemeSource(
+  state: ThemeLoadState,
+  identity: string,
+  filePath: string,
+) {
+  return (
+    state.fileCount >= MAX_THEME_FILES ||
+    state.seen.has(identity) ||
+    !isCssPath(filePath)
+  )
 }
 
 /**
@@ -262,43 +344,64 @@ async function visitTailwindThemeSource(
 async function expandConfiguredPath(
   baseFilePath: string,
   configuredPath: string,
-  limit: number,
-  workspaceReadBudget?: WorkspaceReadBudget,
-  signal?: CancellationSignal,
+  {
+    limit,
+    workspaceReadBudget,
+    signal,
+  }: {
+    limit: number
+    workspaceReadBudget?: WorkspaceReadBudget
+    signal?: CancellationSignal
+  },
 ): Promise<string[]> {
-  if (signal?.isCancellationRequested) {
+  if (isCancelled(signal)) {
     return []
   }
+
   try {
     if (isWorkspaceGlob(configuredPath)) {
       const matches = await findWorkspaceFiles(
         resolveWorkspaceGlob(configuredPath, baseFilePath),
         limit,
       )
-      return signal?.isCancellationRequested ? [] : matches
+
+      return activeMatches(signal, matches)
     }
 
     const resolved = isAbsoluteWorkspacePath(configuredPath)
       ? configuredPath
       : resolveWorkspacePath(baseFilePath, configuredPath)
+
     if (workspaceReadBudget && !workspaceReadBudget.tryClaim(resolved)) {
       return []
     }
+
     const isDirectory = await workspacePathIsDirectory(resolved)
-    if (signal?.isCancellationRequested) {
+
+    if (isCancelled(signal)) {
       return []
     }
+
     if (isDirectory) {
       const matches = await findWorkspaceFiles(
         { basePath: resolved, pattern: '**/*.css' },
         limit,
       )
-      return signal?.isCancellationRequested ? [] : matches
+
+      return isCancelled(signal) ? [] : matches
     }
+
     return [resolved]
   } catch {
     return []
   }
+}
+
+function activeMatches(
+  signal: CancellationSignal | undefined,
+  matches: string[],
+): string[] {
+  return isCancelled(signal) ? [] : matches
 }
 
 /**
@@ -314,6 +417,7 @@ function resolveRelativeCssSpecifier(
   ) {
     return null
   }
+
   return resolveWorkspacePath(filePath, specifier)
 }
 
@@ -325,51 +429,60 @@ async function readCachedSource(
   workspaceReadBudget?: WorkspaceReadBudget,
   signal?: CancellationSignal,
 ): Promise<string | null> {
-  if (signal?.isCancellationRequested) {
+  if (isCancelled(signal)) {
     return null
   }
-  if (workspaceReadBudget && !workspaceReadBudget.tryClaim(filePath)) {
+
+  if (exceedsReadBudget(workspaceReadBudget, filePath)) {
     return null
   }
 
   try {
     const identity = getWorkspacePathIdentity(filePath)
     const stat = await statWorkspaceFile(filePath)
-    if (signal?.isCancellationRequested) {
+
+    if (isCancelled(signal)) {
       return null
     }
+
     if (stat.size > MAX_THEME_FILE_SIZE) {
       return null
     }
+
     const cached = sourceTextCache.get(identity)
-    if (
-      cached &&
-      cached.documentSession === stat.documentSession &&
-      cached.documentVersion === stat.documentVersion &&
-      cached.mtimeMs === stat.mtimeMs &&
-      cached.size === stat.size
-    ) {
+
+    if (cached && matchesThemeVersion(cached, stat)) {
       return cached.text
     }
 
-    if (signal?.isCancellationRequested) {
+    if (isCancelled(signal)) {
       return null
     }
+
     const text = await readWorkspaceFile(filePath)
-    if (signal?.isCancellationRequested) {
+
+    if (isCancelled(signal)) {
       return null
     }
-    sourceTextCache.set(identity, { ...stat, text })
-    if (sourceTextCache.size > MAX_CACHE_SIZE) {
-      const oldest = sourceTextCache.keys().next().value
-      if (oldest) {
-        sourceTextCache.delete(oldest)
-      }
-    }
+
+    cacheSource(identity, stat, text)
+
     return text
   } catch {
     return null
   }
+}
+
+function matchesThemeVersion(
+  cached: SourceCacheEntry,
+  stat: WorkspaceFileStat,
+) {
+  return (
+    cached.documentSession === stat.documentSession &&
+    cached.documentVersion === stat.documentVersion &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.size === stat.size
+  )
 }
 
 /**
@@ -385,6 +498,19 @@ function isCssPath(filePath: string): boolean {
 function supportsCurrentDocumentDirectives(context: StrategyContext): boolean {
   return (
     STYLE_LANGUAGES.has(context.languageId) ||
-    Boolean(context.filePath && isEmbeddedStyleFilePath(context.filePath))
+    (isNonEmptyString(context.filePath) &&
+      isEmbeddedStyleFilePath(context.filePath))
   )
+}
+
+function cacheSource(identity: string, stat: WorkspaceFileStat, text: string) {
+  sourceTextCache.set(identity, { ...stat, text })
+
+  if (sourceTextCache.size > MAX_CACHE_SIZE) {
+    const oldest = sourceTextCache.keys().next().value
+
+    if (isNonEmptyString(oldest)) {
+      sourceTextCache.delete(oldest)
+    }
+  }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findJsonDesignTokens } from '../../../../src/engine/strategies/design-tokens/json-strategy'
 
-describe(findJsonDesignTokens, () => {
+describe('findJsonDesignTokens', () => {
   it('finds DTCG group root tokens', () => {
     const text = JSON.stringify({
       brand: {

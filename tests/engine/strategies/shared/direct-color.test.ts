@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { resolveDirectColor } from '../../../../src/engine/strategies/shared/direct-color'
 
-describe(resolveDirectColor, () => {
+describe('resolveDirectColor', () => {
   it.each([
     ['#f00', 'rgb(255, 0, 0)'],
     ['0xff0000', 'rgb(255, 0, 0)'],
@@ -18,6 +18,7 @@ describe(resolveDirectColor, () => {
 
   it('honors byte order and named color settings independently', async () => {
     const context = { useARGB: true, namedColorMatchMode: 'never' } as const
+
     await expect(resolveDirectColor('#80ff0000', context)).resolves.toBe(
       'rgba(255, 0, 0, 0.502)',
     )

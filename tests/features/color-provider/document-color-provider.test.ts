@@ -1,9 +1,8 @@
-import type * as ReactiveVscode from 'reactive-vscode'
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 import type { ColorDetector, ColorMatch } from '../../../src/engine/detection'
 import type { NestedScopedConfigs } from '../../../src/meta'
-import type * as LoggerModule from '../../../src/shared/logger'
 import { semanticColorFixtures } from '../../fixtures/semantic-colors'
 
 class TestColor {
@@ -57,7 +56,10 @@ class TestColorPresentation {
 
 const replace = vi.fn<
   (range: unknown, newText: string) => { range: unknown; newText: string }
->((range, newText) => ({ range, newText }))
+>((range, newText) => ({
+  range,
+  newText,
+}))
 const loggerError = vi.fn<(message: unknown) => void>()
 const configSnapshot: NestedScopedConfigs = {
   enable: true,
@@ -93,48 +95,40 @@ const configSnapshot: NestedScopedConfigs = {
   debug: false,
 }
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      Color: TestColor,
-      ColorInformation: TestColorInformation,
-      ColorPresentation: TestColorPresentation,
-      Range: TestRange,
-      TextEdit: { replace },
-      workspace: { isTrusted: true },
-    }) as unknown as Partial<typeof Vscode>,
-)
+vi.mock('vscode', () => ({
+  Color: TestColor,
+  ColorInformation: TestColorInformation,
+  ColorPresentation: TestColorPresentation,
+  Range: TestRange,
+  TextEdit: { replace },
+  workspace: { isTrusted: true },
+}))
 
-vi.mock(
-  import('reactive-vscode'),
-  () =>
-    ({
-      defineConfig: () => configSnapshot,
-    }) as unknown as Partial<typeof ReactiveVscode>,
-)
+vi.mock('reactive-vscode', () => ({
+  defineConfig: () => configSnapshot,
+}))
 
-vi.mock(
-  import('../../../src/shared/logger'),
-  () =>
-    ({
-      logger: { error: loggerError },
-    }) as unknown as typeof LoggerModule,
-)
+vi.mock('../../../src/shared/logger', () => ({
+  logger: { error: loggerError },
+}))
 
-const document = {
+const document = fromPartial<Vscode.TextDocument>({
   getText: () => '#ff000080',
   languageId: 'plaintext',
-  positionAt: (offset: number) => ({ offset }),
+  positionAt(offset: number) {
+    return {
+      offset,
+    }
+  },
   uri: { toString: () => 'file:///tmp/colors.txt' },
-} as unknown as Vscode.TextDocument
+})
 
-const activeToken = {
+const activeToken = fromPartial<Vscode.CancellationToken>({
   isCancellationRequested: false,
-} as Vscode.CancellationToken
-const cancelledToken = {
+})
+const cancelledToken = fromPartial<Vscode.CancellationToken>({
   isCancellationRequested: true,
-} as Vscode.CancellationToken
+})
 
 describe('document color provider', () => {
   beforeEach(() => {
@@ -201,16 +195,20 @@ describe('document color provider', () => {
       configSnapshot.useARGB = useARGB
       const { provideColorPresentations } =
         await import('../../../src/features/color-provider/document-color-provider')
-      const range = { id: 'source-range' } as unknown as Vscode.Range
+      const range = fromPartial<Vscode.Range>({})
       const numericDocument = {
         ...document,
         languageId: 'typescript',
         getText: () => '0xFF0000',
       }
       const result = provideColorPresentations(
-        new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-        { document: numericDocument, range },
+        fromPartial(new TestColor(1, 0, 0, 0.5)),
+        {
+          document: numericDocument,
+          range,
+        },
       )
+
       expect(result.map(item => item.label)).toStrictEqual([expected])
     },
   )
@@ -221,12 +219,13 @@ describe('document color provider', () => {
       configSnapshot.enableColorPicker = true
       const { provideDocumentColors } =
         await import('../../../src/features/color-provider/document-color-provider')
-      const sourceDocument = {
+      const sourceDocument = fromPartial<Vscode.TextDocument>({
         ...document,
         languageId,
         uri: { toString: () => `file:///tmp/semantic.${languageId}` },
         getText: () => text,
-      } as Vscode.TextDocument
+      })
+
       await expect(
         provideDocumentColors(sourceDocument, activeToken),
       ).resolves.toStrictEqual([])
@@ -265,12 +264,14 @@ describe('document color provider', () => {
 
     configSnapshot.maxFileSize = 1_000_000
     let cancellationChecks = 0
-    const lateCancellationToken = {
+    const lateCancellationToken = fromPartial<Vscode.CancellationToken>({
       get isCancellationRequested() {
         cancellationChecks++
+
         return cancellationChecks > 1
       },
-    } as Vscode.CancellationToken
+    })
+
     await expect(
       provideDocumentColors(document, lateCancellationToken),
     ).resolves.toStrictEqual([])
@@ -296,6 +297,7 @@ describe('document color provider', () => {
       await import('../../../src/features/color-provider/document-color-provider')
     const changingDocument = { ...document, version: 1 }
     const pending = provideDocumentColors(changingDocument, activeToken)
+
     changingDocument.version++
     await expect(pending).resolves.toStrictEqual([])
   })
@@ -416,8 +418,10 @@ describe('document color provider', () => {
         languageId: 'css',
       }
       const colors = await provideDocumentColors(sourceDocument, activeToken)
+
       expect(colors).toHaveLength(1)
       const range = colors[0].range
+
       expect(range).toStrictEqual(
         new TestRange(
           { offset: prefix.length },
@@ -426,7 +430,7 @@ describe('document color provider', () => {
       )
 
       const presentations = provideColorPresentations(
-        new TestColor(0, 1, 0, 0.5),
+        fromPartial(new TestColor(0, 1, 0, 0.5)),
         {
           document: { ...sourceDocument, getText: () => source },
           range,
@@ -485,6 +489,7 @@ describe('document color provider', () => {
       languageId: 'csharp',
     }
     const colors = await provideDocumentColors(nativeDocument, activeToken)
+
     expect(colors).toHaveLength(1)
     expect(colors[0].range).toStrictEqual(
       new TestRange(
@@ -497,6 +502,7 @@ describe('document color provider', () => {
       { ...nativeDocument, languageId: 'typescript' },
       activeToken,
     )
+
     expect(otherLanguageColors).toHaveLength(1)
     expect(otherLanguageColors[0].range).toStrictEqual(
       new TestRange(
@@ -509,16 +515,17 @@ describe('document color provider', () => {
   it('keeps fractional Unity picker channels and writes valid C# floats', async () => {
     const { provideColorPresentations } =
       await import('../../../src/features/color-provider/document-color-provider')
-    const range = { id: 'source-range' } as unknown as Vscode.Range
+    const range = fromPartial<Vscode.Range>({})
     const nativeDocument = {
       ...document,
       getText: () => 'new UnityEngine.Color(1, 0, 0)',
       languageId: 'csharp',
     }
     const presentations = provideColorPresentations(
-      new TestColor(0.12345, 0.23456, 0.34567, 0.45678),
+      fromPartial(new TestColor(0.12345, 0.23456, 0.34567, 0.45678)),
       { document: nativeDocument, range },
     )
+
     expect(presentations.map(presentation => presentation.label)).toStrictEqual(
       ['new UnityEngine.Color(0.12345f, 0.23456f, 0.34567f, 0.45678f)'],
     )
@@ -552,6 +559,46 @@ describe('document color provider', () => {
     expect(colors[0].range).not.toBe(colors[1].range)
     expect(colors[2].color).not.toBe(colors[1].color)
     expect(colors[2].color.alpha).toBe(0.5)
+  })
+
+  it('reuses a mixed palette only within one scan and preserves every range', async () => {
+    const { createColorInformation } =
+      await import('../../../src/features/color-provider/document-color-provider')
+    const matches = Array.from({ length: 12_000 }, (_, index) => ({
+      start: index * 5,
+      end: index * 5 + 4,
+      color: `rgb(${index % 128}, 0, 0)`,
+    }))
+    const colors = createColorInformation(document, matches, true)
+
+    expect(colors).toHaveLength(10_000)
+    expect(new Set(colors.map(item => item.color)).size).toBe(128)
+    expect(new Set(colors.map(item => item.range)).size).toBe(10_000)
+    expect(colors[128].color).toBe(colors[0].color)
+    expect(
+      createColorInformation(document, matches.slice(0, 1))[0].color,
+    ).not.toBe(colors[0].color)
+  })
+
+  it('keeps emitting distinct colors and reusing adjacent ones after the palette fills', async () => {
+    const { createColorInformation } =
+      await import('../../../src/features/color-provider/document-color-provider')
+    const matches = Array.from({ length: 256 }, (_, index) => ({
+      start: index * 5,
+      end: index * 5 + 4,
+      color: `rgb(${index}, 0, 0)`,
+    }))
+    const colors = createColorInformation(document, [
+      ...matches,
+      { start: 1280, end: 1284, color: 'rgb(0, 255, 0)' },
+      { start: 1285, end: 1289, color: 'rgb(0, 255, 0)' },
+      { start: 1290, end: 1294, color: 'rgb(0, 0, 0)' },
+    ])
+
+    expect(colors).toHaveLength(259)
+    expect(colors[256].color.green).toBe(1)
+    expect(colors[257].color).toBe(colors[256].color)
+    expect(colors[258].color).toBe(colors[0].color)
   })
 
   it('skips read-only matches in the native color picker', async () => {
@@ -588,11 +635,14 @@ describe('document color provider', () => {
   it('provides four native replacement presentations', async () => {
     const { provideColorPresentations } =
       await import('../../../src/features/color-provider/document-color-provider')
-    const range = { id: 'source-range' } as unknown as Vscode.Range
+    const range = fromPartial<Vscode.Range>({})
 
     const result = provideColorPresentations(
-      new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-      { document, range },
+      fromPartial(new TestColor(1, 0, 0, 0.5)),
+      {
+        document,
+        range,
+      },
     )
 
     expect(result.map(presentation => presentation.label)).toStrictEqual([
@@ -610,11 +660,14 @@ describe('document color provider', () => {
     configSnapshot.useARGB = true
     const { provideColorPresentations } =
       await import('../../../src/features/color-provider/document-color-provider')
-    const range = { id: 'source-range' } as unknown as Vscode.Range
+    const range = fromPartial<Vscode.Range>({})
 
     const result = provideColorPresentations(
-      new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-      { document, range },
+      fromPartial(new TestColor(1, 0, 0, 0.5)),
+      {
+        document,
+        range,
+      },
     )
 
     expect(result[0].label).toBe('#80ff0000')
@@ -623,28 +676,31 @@ describe('document color provider', () => {
   it('provides a valid Dart replacement for Dart color constructors', async () => {
     const { provideColorPresentations } =
       await import('../../../src/features/color-provider/document-color-provider')
-    const range = { id: 'source-range' } as unknown as Vscode.Range
-    const dartDocument = {
+    const range = fromPartial<Vscode.Range>({})
+    const dartDocument = fromPartial<Vscode.TextDocument>({
       ...document,
       getText: () => 'Color(0xffff0000)',
       languageId: 'dart',
-    } as unknown as Vscode.TextDocument
+    })
 
     const result = provideColorPresentations(
-      new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-      { document: dartDocument, range },
+      fromPartial(new TestColor(1, 0, 0, 0.5)),
+      {
+        document: dartDocument,
+        range,
+      },
     )
 
     expect(result.map(presentation => presentation.label)).toStrictEqual([
       'Color(0x80ff0000)',
     ])
 
-    const fromArgbDocument = {
+    const fromArgbDocument = fromPartial<Vscode.TextDocument>({
       ...dartDocument,
       getText: () => 'Color.fromARGB(255, 255, 0, 0)',
-    } as unknown as Vscode.TextDocument
+    })
     const fromArgbResult = provideColorPresentations(
-      new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
+      fromPartial(new TestColor(1, 0, 0, 0.5)),
       { document: fromArgbDocument, range },
     )
 
@@ -652,12 +708,12 @@ describe('document color provider', () => {
       fromArgbResult.map(presentation => presentation.label),
     ).toStrictEqual(['Color.fromARGB(128, 255, 0, 0)'])
 
-    const fromRgbaDocument = {
+    const fromRgbaDocument = fromPartial<Vscode.TextDocument>({
       ...dartDocument,
       getText: () => 'Color.fromRGBO(255, 0, 0, 1)',
-    } as unknown as Vscode.TextDocument
+    })
     const fromRgbaResult = provideColorPresentations(
-      new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
+      fromPartial(new TestColor(1, 0, 0, 0.5)),
       { document: fromRgbaDocument, range },
     )
 
@@ -665,14 +721,18 @@ describe('document color provider', () => {
       fromRgbaResult.map(presentation => presentation.label),
     ).toStrictEqual(['Color.fromRGBO(255, 0, 0, 0.5)'])
 
-    const fromDocument = {
+    const fromDocument = fromPartial<Vscode.TextDocument>({
       ...dartDocument,
-      getText: () =>
-        'Color.from(alpha: 1, red: 1, green: 0, blue: 0, colorSpace: ColorSpace.sRGB)',
-    } as unknown as Vscode.TextDocument
+      getText() {
+        return 'Color.from(alpha: 1, red: 1, green: 0, blue: 0, colorSpace: ColorSpace.sRGB)'
+      },
+    })
     const fromResult = provideColorPresentations(
-      new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-      { document: fromDocument, range },
+      fromPartial(new TestColor(1, 0, 0, 0.5)),
+      {
+        document: fromDocument,
+        range,
+      },
     )
 
     expect(fromResult.map(presentation => presentation.label)).toStrictEqual([
@@ -683,34 +743,35 @@ describe('document color provider', () => {
   it('preserves Android XML and Compose packed ARGB syntax', async () => {
     const { provideColorPresentations } =
       await import('../../../src/features/color-provider/document-color-provider')
-    const range = { id: 'source-range' } as unknown as Vscode.Range
-    const androidDocument = {
+    const range = fromPartial<Vscode.Range>({})
+    const androidDocument = fromPartial<Vscode.TextDocument>({
       ...document,
       getText: () => '#ffff0000',
       languageId: 'xml',
       uri: {
         toString: () => 'file:///app/src/main/res/values/colors.xml',
       },
-    } as unknown as Vscode.TextDocument
+    })
 
     expect(
-      provideColorPresentations(
-        new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-        { document: androidDocument, range },
-      ).map(presentation => presentation.label),
+      provideColorPresentations(fromPartial(new TestColor(1, 0, 0, 0.5)), {
+        document: androidDocument,
+        range,
+      }).map(presentation => presentation.label),
     ).toStrictEqual(['#80ff0000'])
 
-    const composeDocument = {
+    const composeDocument = fromPartial<Vscode.TextDocument>({
       ...document,
       getText: () => 'Color(0xFFFF0000)',
       languageId: 'kotlin',
       uri: { toString: () => 'file:///app/src/main/Brand.kt' },
-    } as unknown as Vscode.TextDocument
+    })
+
     expect(
-      provideColorPresentations(
-        new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-        { document: composeDocument, range },
-      ).map(presentation => presentation.label),
+      provideColorPresentations(fromPartial(new TestColor(1, 0, 0, 0.5)), {
+        document: composeDocument,
+        range,
+      }).map(presentation => presentation.label),
     ).toStrictEqual(['Color(0x80FF0000)'])
   })
 
@@ -762,16 +823,20 @@ describe('document color provider', () => {
     async (languageId, source, expected) => {
       const { provideColorPresentations } =
         await import('../../../src/features/color-provider/document-color-provider')
-      const range = { id: 'source-range' } as unknown as Vscode.Range
-      const nativeDocument = {
+      const range = fromPartial<Vscode.Range>({})
+      const nativeDocument = fromPartial<Vscode.TextDocument>({
         ...document,
         getText: () => source,
         languageId,
-      } as unknown as Vscode.TextDocument
+      })
       const result = provideColorPresentations(
-        new TestColor(1, 0, 0, 0.5) as unknown as Vscode.Color,
-        { document: nativeDocument, range },
+        fromPartial(new TestColor(1, 0, 0, 0.5)),
+        {
+          document: nativeDocument,
+          range,
+        },
       )
+
       expect(result.map(presentation => presentation.label)).toStrictEqual([
         expected,
       ])
@@ -785,18 +850,22 @@ describe('document color provider', () => {
         await import('../../../src/features/color-provider/document-color-provider')
       const source =
         'Color(1.0000000F,0.010000001f,0F,alpha=.123456789F,colorSpace=ColorSpaces.DisplayP3)'
-      const range = { id: 'source-range' } as unknown as Vscode.Range
-      const nativeDocument = {
+      const range = fromPartial<Vscode.Range>({})
+      const nativeDocument = fromPartial<Vscode.TextDocument>({
         ...document,
         getText: () => source,
         languageId: 'kotlin',
-      } as unknown as Vscode.TextDocument
+      })
       const result = provideColorPresentations(
-        new TestColor(1, 0, 0, alpha) as unknown as Vscode.Color,
-        { document: nativeDocument, range },
+        fromPartial(new TestColor(1, 0, 0, alpha)),
+        {
+          document: nativeDocument,
+          range,
+        },
       )
+
       expect(result.map(presentation => presentation.label)).toStrictEqual([
-        alpha === 0.123 ? source : source.replace('.123456789F', '0.5F'),
+        expectedAlphaSource(alpha, source),
       ])
     },
   )
@@ -806,37 +875,33 @@ describe('document color provider', () => {
       await import('../../../src/features/color-provider/document-color-provider')
     const head = 'Color(1f,0f,0f,colorSpace=ColorSpaces.DisplayP3/*'
     const source = `${head}${'a'.repeat(4096 - head.length - 3)}*/)`
-    const range = { id: 'source-range' } as unknown as Vscode.Range
-    const nativeDocument = {
+    const range = fromPartial<Vscode.Range>({})
+    const nativeDocument = fromPartial<Vscode.TextDocument>({
       ...document,
       getText: () => source,
       languageId: 'kotlin',
-    } as unknown as Vscode.TextDocument
+    })
+
     expect(
-      provideColorPresentations(
-        new TestColor(0, 1, 0, 0.5) as unknown as Vscode.Color,
-        { document: nativeDocument, range },
-      ),
+      provideColorPresentations(fromPartial(new TestColor(0, 1, 0, 0.5)), {
+        document: nativeDocument,
+        range,
+      }),
     ).toStrictEqual([])
   })
 
   it('preserves floating-point channels in Dart picker presentations', async () => {
     const { provideColorPresentations } =
       await import('../../../src/features/color-provider/document-color-provider')
-    const range = { id: 'source-range' } as unknown as Vscode.Range
-    const dartDocument = {
+    const range = fromPartial<Vscode.Range>({})
+    const dartDocument = fromPartial<Vscode.TextDocument>({
       ...document,
       getText: () => 'Color.from(alpha: 1, red: 1, green: 0, blue: 0)',
       languageId: 'dart',
-    } as unknown as Vscode.TextDocument
+    })
 
     const result = provideColorPresentations(
-      new TestColor(
-        0.10123,
-        0.20234,
-        0.30345,
-        0.45678,
-      ) as unknown as Vscode.Color,
+      fromPartial(new TestColor(0.10123, 0.20234, 0.30345, 0.45678)),
       { document: dartDocument, range },
     )
 
@@ -845,3 +910,7 @@ describe('document color provider', () => {
     ])
   })
 })
+
+function expectedAlphaSource(alpha: number, source: string): string {
+  return alpha === 0.123 ? source : source.replace('.123456789F', '0.5F')
+}

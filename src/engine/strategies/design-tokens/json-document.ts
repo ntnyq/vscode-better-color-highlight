@@ -20,12 +20,19 @@ export function parseJsonDesignTokenDocument(
     allowTrailingComma: true,
     disallowComments: false,
   })
-  if (!rootNode || rootNode.type !== 'object' || errors.length > 0) {
+
+  if (rootNode?.type !== 'object' || errors.length > 0) {
     return null
   }
 
   const tokens: DesignTokenEntry[] = []
-  walkObject(rootNode, [], undefined, undefined, tokens)
+
+  walkObject(rootNode, {
+    path: [],
+    inheritedType: undefined,
+    definitionRange: undefined,
+    tokens,
+  })
 
   return {
     root: getNodeValue(rootNode),
@@ -38,11 +45,18 @@ export function parseJsonDesignTokenDocument(
  */
 function walkObject(
   node: Node,
-  path: readonly string[],
-  inheritedType: string | undefined,
-  definitionRange: DesignTokenRange | undefined,
-  tokens: DesignTokenEntry[],
-): void {
+  {
+    path,
+    inheritedType,
+    definitionRange,
+    tokens,
+  }: {
+    path: readonly string[]
+    inheritedType: string | undefined
+    definitionRange: DesignTokenRange | undefined
+    tokens: DesignTokenEntry[]
+  },
+) {
   const explicitType = getStringProperty(node, '$type')
   const effectiveType = explicitType ?? inheritedType
   const valueNode = getPropertyValueNode(node, '$value')
@@ -55,34 +69,58 @@ function walkObject(
       range: getTokenRange(valueNode, referenceNode),
       reference:
         referenceNode?.type === 'string'
-          ? (getNodeValue(referenceNode) as string)
+          ? readString(referenceNode)
           : undefined,
       type: effectiveType,
       value: valueNode ? getNodeValue(valueNode) : undefined,
     })
+
     return
   }
 
+  walkProperties(node, path, effectiveType, tokens)
+}
+
+function walkProperties(
+  node: Node,
+  path: readonly string[],
+  effectiveType: string | undefined,
+  tokens: DesignTokenEntry[],
+) {
   for (const property of getObjectProperties(node)) {
-    const [keyNode, childNode] = property.children ?? []
-    const key = keyNode ? getNodeValue(keyNode) : undefined
+    const keyNode = property.children?.at(0)
+    const childNode = property.children?.at(1)
+
+    if (!keyNode) {
+      continue
+    }
+
+    const key: unknown = getNodeValue(keyNode)
+
     if (
       typeof key !== 'string' ||
       key === '$type' ||
-      (key.startsWith('$') && key !== '$root') ||
+      isMetadataKey(key) ||
       childNode?.type !== 'object'
     ) {
       continue
     }
 
-    walkObject(
-      childNode,
-      key === '$root' ? path : [...path, key],
-      effectiveType,
-      getNodeContentRange(keyNode),
+    walkObject(childNode, {
+      path: propertyPath(key, path),
+      inheritedType: effectiveType,
+      definitionRange: getNodeContentRange(keyNode),
       tokens,
-    )
+    })
   }
+}
+
+function isMetadataKey(key: string): boolean {
+  return key.startsWith('$') && key !== '$root'
+}
+
+function propertyPath(key: string, path: readonly string[]): readonly string[] {
+  return key === '$root' ? path : [...path, key]
 }
 
 /**
@@ -97,11 +135,15 @@ function getTokenRange(
   }
 
   if (!valueNode) {
-    return { start: 0, end: 0 }
+    return {
+      start: 0,
+      end: 0,
+    }
   }
 
   if (valueNode.type === 'object') {
     const componentsNode = getPropertyValueNode(valueNode, 'components')
+
     if (componentsNode) {
       return getNodeContentRange(componentsNode)
     }
@@ -115,6 +157,7 @@ function getTokenRange(
  */
 function getNodeContentRange(node: Node): DesignTokenRange {
   const delimiterWidth = node.type === 'string' ? 1 : 0
+
   return {
     start: node.offset + delimiterWidth,
     end: node.offset + node.length - delimiterWidth,
@@ -126,9 +169,8 @@ function getNodeContentRange(node: Node): DesignTokenRange {
  */
 function getStringProperty(node: Node, key: string): string | undefined {
   const valueNode = getPropertyValueNode(node, key)
-  return valueNode?.type === 'string'
-    ? (getNodeValue(valueNode) as string)
-    : undefined
+
+  return valueNode?.type === 'string' ? readString(valueNode) : undefined
 }
 
 /**
@@ -136,7 +178,9 @@ function getStringProperty(node: Node, key: string): string | undefined {
  */
 function getPropertyValueNode(node: Node, key: string): Node | undefined {
   for (const property of getObjectProperties(node)) {
-    const [keyNode, valueNode] = property.children ?? []
+    const keyNode = property.children?.at(0)
+    const valueNode = property.children?.at(1)
+
     if (keyNode && getNodeValue(keyNode) === key) {
       return valueNode
     }
@@ -150,4 +194,10 @@ function getPropertyValueNode(node: Node, key: string): Node | undefined {
  */
 function getObjectProperties(node: Node): readonly Node[] {
   return node.children?.filter(child => child.type === 'property') ?? []
+}
+
+function readString(node: Node) {
+  const value: unknown = getNodeValue(node)
+
+  return typeof value === 'string' ? value : undefined
 }

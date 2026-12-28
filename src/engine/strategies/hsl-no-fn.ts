@@ -25,16 +25,13 @@ export function findHslNoFunction(text: string): ColorMatch[] {
   const isInMath = createCssMathContextChecker(text)
 
   for (const m of text.matchAll(HSL_NO_FN_REGEX)) {
-    if (isInMath(m.index ?? 0)) {
+    if (isInMath(m.index)) {
       continue
     }
+
     const { first, hue, lightness, saturation, second } = m.groups ?? {}
-    if (
-      !hue ||
-      !first ||
-      !second ||
-      first.includes(',') !== second.includes(',')
-    ) {
+
+    if (!hue || !sameSeparator(first, second)) {
       continue
     }
 
@@ -43,16 +40,17 @@ export function findHslNoFunction(text: string): ColorMatch[] {
     const l = Number(lightness) / 100
 
     // Validate HSL ranges
-    if (!Number.isFinite(h) || !(s >= 0 && s <= 1 && l >= 0 && l <= 1)) {
+    if (invalidHsl(h, s, l)) {
       continue
     }
 
     const [r, g, b] = hslToRgb(h, s, l)
+
     if (r === 0 && g === 0 && b === 0) {
       continue
     }
 
-    const start = m.index ?? 0
+    const start = m.index
     const end = start + m[0].length
 
     matches.push({
@@ -66,6 +64,10 @@ export function findHslNoFunction(text: string): ColorMatch[] {
   return matches
 }
 
+function invalidHsl(h: number, s: number, l: number) {
+  return !Number.isFinite(h) || !(s >= 0 && s <= 1 && l >= 0 && l <= 1)
+}
+
 /**
  * Parse angle value in degrees from various CSS angle units.
  *
@@ -74,14 +76,26 @@ export function findHslNoFunction(text: string): ColorMatch[] {
  */
 function parseAngle(value: string): number {
   const num = Number(value.replace(/(?:deg|grad|rad|turn)$/u, ''))
+
   if (value.endsWith('grad')) {
     return (num * 360) / 400
   }
+
   if (value.endsWith('rad')) {
     return (num * 180) / Math.PI
   }
+
   if (value.endsWith('turn')) {
     return num * 360
   }
+
   return num
+}
+
+function sameSeparator(first: string, second: string) {
+  return (
+    Boolean(first) &&
+    Boolean(second) &&
+    first.includes(',') === second.includes(',')
+  )
 }

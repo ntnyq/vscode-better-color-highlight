@@ -8,6 +8,7 @@ import type {
   TextDocument,
 } from 'vscode'
 import { INTERNAL_COMMANDS } from '../../shared/constants/commands'
+import { isCancelled } from '../../shared/guards'
 import {
   CONTRAST_DIAGNOSTIC_CODE,
   CONTRAST_DIAGNOSTIC_SOURCE,
@@ -62,14 +63,15 @@ export function createContrastCodeActionProvider(
       context: CodeActionContext,
       token: CancellationToken,
     ): CodeAction[] {
-      if (token.isCancellationRequested) {
+      if (isCancelled(token)) {
         return []
       }
 
       const actions: CodeAction[] = []
+
       for (const diagnostic of context.diagnostics) {
         if (
-          token.isCancellationRequested ||
+          isCancelled(token) ||
           !isOwnedDiagnostic(diagnostic) ||
           !store.get(document.uri, document.version, diagnostic.range)
         ) {
@@ -77,6 +79,7 @@ export function createContrastCodeActionProvider(
         }
 
         const payload = toPayload(document, diagnostic.range)
+
         actions.push(
           createAction(
             'Check these colors',
@@ -104,6 +107,7 @@ export function createContrastCodeActionProvider(
           ),
         )
       }
+
       return actions
     },
   }
@@ -119,8 +123,10 @@ function createAction(
   payload: ContrastDiagnosticCommandPayload,
 ): CodeAction {
   const action = new CodeAction(title, CodeActionKind.QuickFix)
+
   action.diagnostics = [diagnostic]
   action.command = { arguments: [payload], command, title }
+
   return action
 }
 

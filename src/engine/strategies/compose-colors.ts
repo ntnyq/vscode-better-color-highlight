@@ -1,4 +1,5 @@
 import { hexARGBToRgb, rgbString } from '../../shared/color'
+import { isNonEmptyString } from '../../shared/guards'
 import type { ColorMatch } from '../detection'
 
 /**
@@ -21,16 +22,19 @@ export function findComposeArgbHexColors(text: string): ColorMatch[] {
     const prefix = match.groups?.prefix ?? ''
     const source = match.groups?.source
     const hex = match.groups?.hex
-    if (!source || !hex) {
+
+    if (!isNonEmptyString(source) || !isNonEmptyString(hex)) {
       continue
     }
 
     const color = hexARGBToRgb(hex)
+
     if (!color) {
       continue
     }
 
-    const start = (match.index ?? 0) + prefix.length
+    const start = match.index + prefix.length
+
     matches.push({
       start,
       end: start + source.length,

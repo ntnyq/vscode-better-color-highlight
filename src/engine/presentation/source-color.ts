@@ -1,5 +1,6 @@
 import { hexARGBToRgb } from '../../shared/color'
 import type { RgbaColor } from '../../shared/color/presentation'
+import { isNonEmptyString, isMember } from '../../shared/guards'
 import type { ColorSourceKind } from '../detection'
 import { parseAndroidColor } from '../strategies/android-colors'
 import {
@@ -60,10 +61,7 @@ const COLOR_SOURCE_KINDS: ReadonlySet<ColorSourceKind> = new Set([
  * @returns True for a supported native formatter identifier.
  */
 export function isColorSourceKind(value: unknown): value is ColorSourceKind {
-  return (
-    typeof value === 'string' &&
-    COLOR_SOURCE_KINDS.has(value as ColorSourceKind)
-  )
+  return typeof value === 'string' && isMember(COLOR_SOURCE_KINDS, value)
 }
 
 /**
@@ -81,32 +79,50 @@ export function resolveColorSourceKind({
     return 'dart'
   }
 
-  if (languageId === 'kotlin' && COMPOSE_ARGB_HEX_REGEX.test(sourceText)) {
+  if (isComposeLiteral(languageId, sourceText)) {
     return 'compose-argb-hex'
   }
 
-  if (
-    (languageId === 'kotlin' || languageId === 'java') &&
-    parseAndroidColor(sourceText, languageId)
-  ) {
+  if (isAndroidSource(languageId, sourceText)) {
     return 'android-color'
   }
+
   if (languageId === 'swift' && parseSwiftColor(sourceText)) {
     return 'swift-color'
   }
+
   if (languageId === 'csharp' && parseUnityColor(sourceText)) {
     return 'unity-color'
   }
 
-  if (
-    languageId === 'xml' &&
-    isAndroidResourceXml(languageId, filePath) &&
-    ANDROID_XML_HEX_REGEX.test(sourceText)
-  ) {
+  if (isResourceColor(languageId, filePath, sourceText)) {
     return 'android-xml-hex'
   }
 
   return undefined
+}
+
+function isComposeLiteral(languageId: string, sourceText: string) {
+  return languageId === 'kotlin' && COMPOSE_ARGB_HEX_REGEX.test(sourceText)
+}
+
+function isResourceColor(
+  languageId: string,
+  filePath: string | undefined,
+  sourceText: string,
+) {
+  return (
+    languageId === 'xml' &&
+    isAndroidResourceXml(languageId, filePath) &&
+    ANDROID_XML_HEX_REGEX.test(sourceText)
+  )
+}
+
+function isAndroidSource(languageId: string, sourceText: string) {
+  return (
+    (languageId === 'kotlin' || languageId === 'java') &&
+    parseAndroidColor(sourceText, languageId) !== null
+  )
 }
 
 /**
@@ -141,10 +157,10 @@ export function formatColorForSource(
 ): string | null {
   switch (sourceKind) {
     case 'android-color': {
-      return parseAndroidColor(sourceText, languageId)?.format(color) ?? null
+      return formatAndroidSource(sourceText, languageId, color)
     }
     case 'swift-color': {
-      return parseSwiftColor(sourceText)?.format(color) ?? null
+      return formatSwiftSource(sourceText, color)
     }
     case 'unity-color': {
       return parseUnityColor(sourceText)?.format(color) ?? null
@@ -159,6 +175,23 @@ export function formatColorForSource(
       return formatDartColor(color, sourceText)
     }
   }
+
+  throw new Error('Unsupported color format')
+}
+
+function formatAndroidSource(
+  sourceText: string,
+  languageId: string | undefined,
+  color: RgbaColor,
+): string | null {
+  return parseAndroidColor(sourceText, languageId)?.format(color) ?? null
+}
+
+function formatSwiftSource(
+  sourceText: string,
+  color: RgbaColor,
+): string | null {
+  return parseSwiftColor(sourceText)?.format(color) ?? null
 }
 
 /**
@@ -192,16 +225,20 @@ export function formatColorForSourceWithAlphaDelta(
       'unity-color': parseUnityColor,
     }
     const parsed = parsers[sourceKind](sourceText)
+
     if (!parsed) {
       return null
     }
+
     const alpha = Math.min(1, Math.max(0, parsed.color.a + delta))
+
     return parsed.formatAlpha
       ? parsed.formatAlpha(alpha)
       : parsed.format({ ...parsed.color, a: alpha })
   }
 
   const color = parsePackedArgbSource(sourceText, sourceKind)
+
   if (!color) {
     return null
   }
@@ -221,17 +258,19 @@ function parsePackedArgbSource(
   sourceKind: ColorSourceKind,
 ): RgbaColor | null {
   let hex: string | undefined
+
   if (sourceKind === 'android-xml-hex') {
     hex = sourceText
   } else if (sourceKind === 'compose-argb-hex') {
     hex = sourceText.match(COMPOSE_ARGB_HEX_REGEX)?.groups?.hex
   }
 
-  if (!hex) {
+  if (!isNonEmptyString(hex)) {
     return null
   }
 
   const color = hexARGBToRgb(hex)
+
   return color ? { a: color.a ?? 1, b: color.b, g: color.g, r: color.r } : null
 }
 
@@ -241,6 +280,7 @@ function parsePackedArgbSource(
 function formatAndroidXmlHex(color: RgbaColor, sourceText: string): string {
   const channelCount = sourceText.length - 1
   const includeAlpha = color.a < 1 || channelCount === 4 || channelCount === 8
+
   return formatArgbHex(color, '#', includeAlpha, sourceText)
 }
 
@@ -250,6 +290,7 @@ function formatAndroidXmlHex(color: RgbaColor, sourceText: string): string {
 function formatComposeArgbHex(color: RgbaColor, sourceText: string): string {
   const sourceHex = sourceText.match(COMPOSE_ARGB_HEX_REGEX)?.groups?.hex ?? ''
   const hex = formatArgbHex(color, '0x', true, sourceHex)
+
   return sourceText.replace(sourceHex, hex)
 }
 
@@ -265,6 +306,7 @@ function formatArgbHex(
   const alpha = includeAlpha ? toHexByte(color.a * 255) : ''
   const rgb = `${toHexByte(color.r)}${toHexByte(color.g)}${toHexByte(color.b)}`
   const channels = `${alpha}${rgb}`
+
   return `${prefix}${shouldUseUppercaseHex(sourceText) ? channels.toUpperCase() : channels}`
 }
 
@@ -282,5 +324,6 @@ function toHexByte(value: number): string {
  */
 function shouldUseUppercaseHex(sourceText: string): boolean {
   const letters = sourceText.replaceAll(/[^a-f]/giu, '')
+
   return /[A-F]/u.test(letters) && !/[a-f]/u.test(letters)
 }

@@ -6,7 +6,7 @@ import {
   groupColorMatchesWithinLimits,
 } from '../../../src/engine/detection/color-match'
 
-describe(arbitrateColorMatches, () => {
+describe('arbitrateColorMatches', () => {
   it('prefers one complete semantic expression over nested literal matches', () => {
     const matches: ColorMatch[] = [
       { start: 14, end: 21, color: 'rgb(255, 0, 0)' },
@@ -31,7 +31,7 @@ describe(arbitrateColorMatches, () => {
   })
 })
 
-describe(groupByColor, () => {
+describe('groupByColor', () => {
   it('groups matches by color', () => {
     const matches: ColorMatch[] = [
       { start: 0, end: 7, color: 'rgb(255, 0, 0)' },
@@ -40,6 +40,7 @@ describe(groupByColor, () => {
     ]
 
     const groups = groupByColor(matches)
+
     expect(Object.keys(groups)).toHaveLength(2)
     expect(groups['rgb(255, 0, 0)']).toHaveLength(2)
     expect(groups['rgb(0, 0, 255)']).toHaveLength(1)

@@ -53,7 +53,7 @@ const defaultConfig: NestedScopedConfigs = {
   debug: false,
 }
 
-describe(getStrategies, () => {
+describe('getStrategies', () => {
   it('registers native detectors only for their language contexts', () => {
     expect(getStrategies('kotlin', defaultConfig)).toContain(findAndroidColors)
     expect(getStrategies('java', defaultConfig)).toContain(findAndroidColors)
@@ -72,6 +72,7 @@ describe(getStrategies, () => {
 
   it('includes hex, color functions, and hwb for all languages', () => {
     const strategies = getStrategies('typescript', defaultConfig)
+
     expect(strategies).toContain(findHexRGBA)
     expect(strategies).toContain(findColorFunctions)
     expect(strategies).toContain(findHwb)
@@ -100,6 +101,7 @@ describe(getStrategies, () => {
   it('uses ARGB mode when configured', () => {
     const config = { ...defaultConfig, useARGB: true }
     const strategies = getStrategies('typescript', config)
+
     expect(strategies).toContain(findHexARGB)
     expect(strategies).not.toContain(findHexRGBA)
   })
@@ -115,6 +117,7 @@ describe(getStrategies, () => {
 
   it('includes named colors for CSS languages', () => {
     const strategies = getStrategies('css', defaultConfig)
+
     expect(strategies).toContain(findNamedColors)
   })
 
@@ -128,11 +131,13 @@ describe(getStrategies, () => {
   it('includes named colors when matchWords is true', () => {
     const config = { ...defaultConfig, matchWords: true }
     const strategies = getStrategies('typescript', config)
+
     expect(strategies).toContain(findNamedColors)
   })
 
   it('excludes named colors for non-CSS languages when matchWords is false', () => {
     const strategies = getStrategies('typescript', defaultConfig)
+
     expect(strategies).not.toContain(findNamedColors)
   })
 
@@ -228,7 +233,7 @@ describe(getStrategies, () => {
   })
 })
 
-describe(shouldProcessLanguage, () => {
+describe('shouldProcessLanguage', () => {
   it('matches all languages with "*"', () => {
     expect(shouldProcessLanguage('css', ['*'])).toBe(true)
     expect(shouldProcessLanguage('typescript', ['*'])).toBe(true)

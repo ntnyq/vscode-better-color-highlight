@@ -16,8 +16,12 @@ import { readObjectConfigValue } from '../../shared/config-value'
 import { isCancelled } from '../../shared/guards'
 import { logger } from '../../shared/logger'
 import type { DecorationTypeCache } from './decorations/decoration-type'
-import { clearHighlightState } from './state'
+import {
+  planOverview,
+  type DecorationRanges,
+} from './decorations/overview-plan'
 import type {
+  DecorationStyle,
   HighlightRunConfig,
   StrategyRunOptions,
   MarkerType,
@@ -213,10 +217,10 @@ export async function runStrategies(
 }
 
 /**
- * Apply color match groups as decorations to the editor.
- * Each unique color gets its own TextEditorDecorationType.
+ * Compute each group of ranges once per paint and send it to each split.
  *
- * @param editor - The VS Code text editor to decorate
+ * @param doc - Document shared by all target editors
+ * @param editors - Visible editors that need this paint
  * @param cache - The decoration type cache
  * @param groups - Color matches grouped by color string
  * @param markerType - The decoration style to use
@@ -224,7 +228,10 @@ export async function runStrategies(
  * @param debug - Whether to emit debug log messages
  */
 export function applyDecorations(
-  editor: TextEditor,
+  {
+    doc,
+    editors,
+  }: { doc: TextEditor['document']; editors: readonly TextEditor[] },
   cache: DecorationTypeCache,
   groups: ColorMatchGroup,
   {
@@ -232,15 +239,15 @@ export function applyDecorations(
     markRuler,
     debug,
     nativeMatches,
+    matchCount,
   }: {
+    matchCount: number
     nativeMatches?: ReadonlySet<ColorMatch>
     markerType: MarkerType
     markRuler: boolean
     debug: boolean
   },
 ) {
-  const doc = editor.document
-
   if (debug) {
     logger.info(
       `[debug] Applying decorations: markerType=${markerType}, markRuler=${markRuler}, colors=${Object.keys(groups).length}`,
@@ -249,69 +256,99 @@ export function applyDecorations(
 
   // setDecorations replaces all ranges for a type. Disposing stale types
   // below removes their ranges without an extra round trip per active type.
-  const active = new Set<TextEditorDecorationType>()
+  // Use the document total: a large palette can have small individual groups.
+  const dense = markRuler && matchCount >= 256
+
+  const input = dense ? { groups, markerType, nativeMatches } : undefined
+  const reused = cache.overview.reuse(input)
+
+  if (reused !== undefined) {
+    return reused
+  }
+
+  const { active, apply } = createRangeWriter(editors, cache, dense)
+
   let inlineCount = 0
 
   for (const [color, matches] of Object.entries(groups)) {
-    const { inline, ruler, inlineRuler } = splitRanges(
-      doc,
-      matches,
+    const { inline, ruler, combined } = splitRanges(doc, matches, {
       markRuler,
+      dense,
       nativeMatches,
-    )
+    })
 
-    if (inline.length > 0) {
-      const type = cache.getOrCreate(color, markerType, inlineRuler)
-
-      active.add(type)
-      editor.setDecorations(type, inline)
-      inlineCount += inline.length
-    }
-
-    if (ruler.length > 0) {
-      const type = cache.getOrCreate(color, 'ruler-only', true)
-
-      active.add(type)
-      editor.setDecorations(type, ruler)
-    }
+    apply(color, markerType, false, inline)
+    apply(color, markerType, true, combined)
+    apply(color, 'ruler-only', true, ruler)
+    inlineCount += inline.length + combined.length
   }
 
+  cache.overview.finish(active)
   cache.disposeStale(active)
 
-  return markerType === 'dot-before' || markerType === 'dot-after'
-    ? inlineCount
-    : 0
+  const dotCount =
+    markerType === 'dot-before' || markerType === 'dot-after' ? inlineCount : 0
+
+  cache.overview.capture(input, dotCount)
+
+  return dotCount
 }
 
-/**
- * Clear all decorations from an editor by disposing the decoration cache.
- *
- * @param editor - The VS Code text editor whose decorations should be cleared
- * @param cache - The decoration type cache to clear
- */
-export function clearDecorations(
-  editor: TextEditor,
+function createRangeWriter(
+  editors: readonly TextEditor[],
   cache: DecorationTypeCache,
+  dense: boolean,
 ) {
-  clearHighlightState(editor.document.uri.toString())
+  const active = new Set<TextEditorDecorationType>()
 
-  // Clear all currently tracked decoration types from the editor.
-  for (const decorationType of cache.getAll()) {
-    editor.setDecorations(decorationType, [])
+  function apply(
+    color: string,
+    style: DecorationStyle,
+    markRuler: boolean,
+    ranges: Range[],
+  ) {
+    if (!ranges.length) {
+      return
+    }
+
+    const type = cache.getOrCreate(color, style, markRuler)
+
+    active.add(type)
+
+    if (dense && cache.overview.unchanged(type, ranges)) {
+      return
+    }
+
+    for (const editor of editors) {
+      editor.setDecorations(type, ranges)
+    }
+
+    if (dense) {
+      cache.overview.remember(type, ranges)
+    }
   }
 
-  // Then dispose and clear the cache.
-  cache.clear()
+  return {
+    active,
+    apply,
+  }
 }
 
 /** Keep overview marks independent of the inline swatch for each occurrence. */
 function splitRanges(
   doc: TextEditor['document'],
   matches: readonly ColorMatch[],
-  markRuler: boolean,
-  nativeMatches?: ReadonlySet<ColorMatch>,
-) {
-  const overview = collectOverviewRanges(markRuler, matches.length)
+  {
+    markRuler,
+    dense,
+    nativeMatches,
+  }: {
+    markRuler: boolean
+    dense: boolean
+    nativeMatches?: ReadonlySet<ColorMatch>
+  },
+): DecorationRanges {
+  const overview = collectOverviewRanges(dense, matches.length)
   const inline: Range[] = []
   const ruler: Range[] = []
 
@@ -336,57 +373,34 @@ function splitRanges(
     }
   }
 
-  if (overview) {
-    const merged = mergeRulerLines(overview)
-
-    // Keep sparse marks on the inline type to avoid doubling the range count.
-    if (merged.length * 2 <= matches.length) {
-      return {
-        inline,
-        ruler: merged,
-        inlineRuler: false,
-      }
+  if (!markRuler) {
+    return {
+      inline,
+      combined: [],
+      ruler,
     }
   }
 
-  return {
-    inline,
+  const sparse = {
+    inline: [],
+    combined: inline,
     ruler,
-    inlineRuler: markRuler,
   }
+
+  if (!overview) {
+    return sparse
+  }
+
+  return planOverview(overview, matches, sparse, {
+    eol: doc.eol,
+    nativeMatches,
+  })
 }
 
-// For small groups, avoid a second decoration type and an extra host call.
+// Single occurrences cannot be merged.
 function collectOverviewRanges(
   enabled: boolean,
   count: number,
 ): Range[] | undefined {
-  return enabled && count >= 256 ? [] : undefined
-}
-
-/** VS Code recomputes every overview range on each keystroke. The ruler
- * only needs the union of covered lines for each color in source order.
- */
-function mergeRulerLines(ranges: Range[]) {
-  const merged: Range[] = []
-  let first: Range | undefined
-  let last: Range | undefined
-
-  for (const range of ranges) {
-    if (first && last && range.start.line > last.end.line + 1) {
-      merged.push(
-        first === last ? first : new VscodeRange(first.start, last.end),
-      )
-      first = undefined
-    }
-
-    first ??= range
-    last = range
-  }
-
-  if (first && last) {
-    merged.push(first === last ? first : new VscodeRange(first.start, last.end))
-  }
-
-  return merged
+  return enabled && count > 1 ? [] : undefined
 }

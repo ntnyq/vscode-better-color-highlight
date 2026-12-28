@@ -19,6 +19,7 @@ export function evaluateColorContrast(
   background: RgbaColor,
 ): ColorContrastEvaluation {
   const clampedBackground = clampRgba(background)
+
   if (clampedBackground.a < 1) {
     return {
       kind: 'indeterminate',

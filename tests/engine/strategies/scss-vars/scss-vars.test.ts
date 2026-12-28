@@ -20,51 +20,52 @@ import {
   findScssVars,
   resolveScssVarDefinition,
 } from '../../../../src/engine/strategies/scss-vars'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
 import { FIXTURE_SCSS } from '../../../fixtures'
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      basenameWorkspacePath: basename,
-      dirnameWorkspacePath: dirname,
-      extnameWorkspacePath: extname,
-      isAbsoluteWorkspacePath: isAbsolute,
-      joinWorkspacePath: join,
-      readWorkspaceFile: (filePath: string) => readFile(filePath, 'utf8'),
-      resolveWorkspacePath: (baseFilePath: string, value: string) =>
-        isAbsolute(value) ? value : resolve(dirname(baseFilePath), value),
-      statWorkspaceFile: async (filePath: string) => {
-        const fileStat = await stat(filePath)
+  async importActual => ({
+    ...(await importActual()),
+    basenameWorkspacePath: basename,
+    dirnameWorkspacePath: dirname,
+    extnameWorkspacePath: extname,
+    isAbsoluteWorkspacePath: isAbsolute,
+    joinWorkspacePath: join,
+    readWorkspaceFile: (filePath: string) => readFile(filePath, 'utf8'),
+    resolveWorkspacePath(baseFilePath: string, value: string) {
+      return isAbsolute(value) ? value : resolve(dirname(baseFilePath), value)
+    },
+    async statWorkspaceFile(filePath: string) {
+      const fileStat = await stat(filePath)
 
-        return {
-          mtimeMs: fileStat.mtimeMs,
-          size: fileStat.size,
-        }
-      },
-      workspacePathExists: async (filePath: string) => {
-        try {
-          await access(filePath)
-          return true
-        } catch {
-          return false
-        }
-      },
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+      return {
+        mtimeMs: fileStat.mtimeMs,
+        size: fileStat.size,
+      }
+    },
+    async workspacePathExists(filePath: string) {
+      try {
+        await access(filePath)
+
+        return true
+      } catch {
+        return false
+      }
+    },
+  }),
 )
 
-describe(findScssVars, () => {
+describe('findScssVars', () => {
   it.each(['@use "palette";', '@use "palette" as *;'])(
     'resolves a dependency module own bindings: %s',
     async directive => {
       const dir = await mkdtemp(join(tmpdir(), 'scss-nested-use-'))
       const palette = '$red: #ff0000;'
+
       await writeFile(join(dir, '_palette.scss'), palette)
       await writeFile(
         join(dir, '_theme.scss'),
-        `${directive}\n$brand: ${directive.includes('*') ? '' : 'palette.'}$red;`,
+        `${directive}\n$brand: ${namespacePrefix(directive)}$red;`,
       )
       await writeFile(join(dir, '_facade.scss'), '@forward "theme";')
       const text =
@@ -75,6 +76,7 @@ describe(findScssVars, () => {
         resolveScssVariablesAcrossFiles: true,
       }
       const matches = await findScssVars(text, context)
+
       expect(
         matches.map(match => ({
           token: text.slice(match.start, match.end),
@@ -86,6 +88,7 @@ describe(findScssVars, () => {
         text.indexOf('facade.$brand'),
         context,
       )
+
       expect(target?.targetFilePath).toBe(join(dir, '_palette.scss'))
       expect(target?.targetSelectionRange).toStrictEqual({ start: 0, end: 4 })
     },
@@ -97,6 +100,7 @@ describe(findScssVars, () => {
     '$text: \'@use "palette";\';',
   ])('ignores dependency-looking text: %s', async decoy => {
     const dir = await mkdtemp(join(tmpdir(), 'scss-ignored-use-'))
+
     await writeFile(join(dir, '_palette.scss'), '$red: red;')
     const text = `${decoy}\n@use "palette"; .a { color: palette.$red; }`
     const context = {
@@ -105,6 +109,7 @@ describe(findScssVars, () => {
       resolveScssVariablesAcrossFiles: true,
     }
     const matches = await findScssVars(text, context)
+
     expect(matches.at(-1)?.color).toBe('rgb(255, 0, 0)')
     await expect(
       resolveScssVarDefinition(text, text.lastIndexOf('palette.$red'), context),
@@ -115,12 +120,14 @@ describe(findScssVars, () => {
     'does not load a commented or quoted @%s dependency',
     async directive => {
       const dir = await mkdtemp(join(tmpdir(), 'scss-ignored-dependency-'))
+
       await writeFile(join(dir, '_palette.scss'), '$red: red;')
       await writeFile(
         join(dir, '_theme.scss'),
         `// @${directive} "palette";\n/* @${directive} "palette"; */\n$text: '@${directive} "palette";';`,
       )
       const text = '@use "theme"; .a { color: theme.$red; }'
+
       await expect(
         findScssVars(text, {
           languageId: 'scss',
@@ -133,6 +140,7 @@ describe(findScssVars, () => {
 
   it('bounds recursive module use cycles', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'scss-use-cycle-'))
+
     await writeFile(join(dir, '_a.scss'), '@use "b"; $brand: b.$brand;')
     await writeFile(join(dir, '_b.scss'), '@use "a"; $brand: a.$brand;')
     await expect(
@@ -154,6 +162,7 @@ describe(findScssVars, () => {
       text.lastIndexOf('$brand'),
       context,
     )
+
     queueMicrotask(() => {
       signal.isCancellationRequested = true
     })
@@ -171,17 +180,20 @@ describe(findScssVars, () => {
     const text =
       '$base: null; $brand: $base; $brand: red !default; $alias: $brand !default; .a { color: $alias; }'
     const matches = await findScssVars(text)
+
     expect(matches.at(-1)?.color).toBe('rgb(255, 0, 0)')
   })
 
   it('invalidates outer bindings changed by dynamic control flow', async () => {
     const text =
       '$brand: red; @if $condition { $brand: blue; } .a { color: $brand; }'
+
     await expect(findScssVars(text)).resolves.toStrictEqual([])
   })
 
   it('bounds pathological scope nesting', async () => {
     const text = `$brand: red; ${'.a {'.repeat(1000)} color: $brand; ${'}'.repeat(1000)}`
+
     await expect(findScssVars(text)).resolves.toStrictEqual([])
   })
 
@@ -189,6 +201,7 @@ describe(findScssVars, () => {
     const text =
       '$brand: #ff0000; .a { $brand: #0000ff; color: $brand; .nested { color: $brand; } } .b { color: $brand; }'
     const matches = await findScssVars(text)
+
     expect(matches.map(match => match.color)).toStrictEqual([
       'rgb(0, 0, 255)',
       'rgb(0, 0, 255)',
@@ -200,6 +213,7 @@ describe(findScssVars, () => {
     const text =
       '$brand: red; $alias: $brand; .a { color: $brand; } $brand: blue; .b { color: $alias; background: $brand; }'
     const matches = await findScssVars(text)
+
     expect(matches.map(match => match.color)).toStrictEqual([
       'rgb(255, 0, 0)',
       'rgb(255, 0, 0)',
@@ -210,6 +224,7 @@ describe(findScssVars, () => {
 
   it('does not resolve variables before their declaration or outside their scope', async () => {
     const text = '.a { color: $brand; $brand: red; } .b { color: $brand; }'
+
     await expect(findScssVars(text)).resolves.toStrictEqual([])
   })
 
@@ -237,6 +252,7 @@ describe(findScssVars, () => {
     ],
   ])('honors assignment flags in %s', async (text, color) => {
     const matches = await findScssVars(text)
+
     expect(matches.map(match => match.color)).toStrictEqual([color])
   })
 
@@ -244,11 +260,13 @@ describe(findScssVars, () => {
     const text =
       '$brand: red; /* $brand: blue; */ .a { content: "$brand: green;"; } @mixin example { $brand: blue !global; } .b { color: $brand; }'
     const matches = await findScssVars(text)
+
     expect(matches.map(match => match.color)).toStrictEqual(['rgb(255, 0, 0)'])
   })
 
   it('does not export selector-local variables from a module', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'better-color-scss-'))
+
     await writeFile(
       join(dir, '_tokens.scss'),
       '$brand: red !default; .a { $brand: blue; $local: green; }',
@@ -261,6 +279,7 @@ describe(findScssVars, () => {
       filePath: join(dir, 'entry.scss'),
       resolveScssVariablesAcrossFiles: true,
     })
+
     expect(result.map(match => match.color)).toStrictEqual(['rgb(255, 0, 0)'])
   })
 
@@ -300,6 +319,7 @@ describe(findScssVars, () => {
       .cls { color: $named-red; }
     `
     const result = await findScssVars(text)
+
     expect(
       result.some(match => text.slice(match.start, match.end) === '$named-red'),
     ).toBe(true)
@@ -324,6 +344,7 @@ describe(findScssVars, () => {
       .cls { color: $red2; border-color: $red; }
     `
     const result = await findScssVars(text)
+
     expect(result.some(match => match.start === text.indexOf('$red2'))).toBe(
       false,
     )
@@ -361,6 +382,7 @@ describe(findScssVars, () => {
       @use "tokens";
       .button { color: tokens.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -391,6 +413,7 @@ describe(findScssVars, () => {
       @use "components";
       .button { color: components.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -419,6 +442,7 @@ describe(findScssVars, () => {
       @use "theme" as brand-theme;
       .button { color: brand-theme.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -451,6 +475,7 @@ describe(findScssVars, () => {
       @use "@acme/tokens" as acme;
       .button { color: acme.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -484,6 +509,7 @@ describe(findScssVars, () => {
       @use "@acme/tokens";
       .button { color: tokens.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -512,6 +538,7 @@ describe(findScssVars, () => {
       @use "tokens";
       .button { color: tokens.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -533,6 +560,7 @@ describe(findScssVars, () => {
       @use "tokens";
       .button { color: tokens.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -556,6 +584,7 @@ describe(findScssVars, () => {
       @use "tokens" as *;
       .button { color: $brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -586,6 +615,7 @@ describe(findScssVars, () => {
       @use "theme";
       .button { color: theme.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -614,6 +644,7 @@ describe(findScssVars, () => {
       @import "tokens";
       .button { color: $brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -647,6 +678,7 @@ describe(findScssVars, () => {
         background: a.$b;
       }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -677,6 +709,7 @@ describe(findScssVars, () => {
       @use "missing";
       .button { color: missing.$brand; }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -710,6 +743,7 @@ describe(findScssVars, () => {
         background: theme.$brand;
       }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -754,6 +788,7 @@ describe(findScssVars, () => {
         background: a.$too-deep;
       }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -779,6 +814,7 @@ describe(findScssVars, () => {
     await Promise.all(
       Array.from({ length: moduleCount }, async (_, index) => {
         const hex = index.toString(16).padStart(2, '0')
+
         await writeFile(
           join(dir, `_m${index}.scss`),
           `$v${index}: #${hex}${hex}${hex};\n`,
@@ -795,6 +831,7 @@ describe(findScssVars, () => {
         background: $v32;
       }
     `
+
     await writeFile(entryPath, text, 'utf8')
 
     const result = await findScssVars(text, {
@@ -863,3 +900,7 @@ describe(findScssVars, () => {
     expect(falsePropertyHits).toStrictEqual([])
   })
 })
+
+function namespacePrefix(directive: string) {
+  return directive.includes('*') ? '' : 'palette.'
+}

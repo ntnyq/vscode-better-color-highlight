@@ -12,24 +12,60 @@ const scanStats = {
 /**
  * Create a workspace color occurrence fixture with explicit source metadata.
  */
-function occurrence(
-  uri: string,
-  start: number,
-  end: number,
-  sourceText: string,
-  color: string,
-): WorkspaceColorOccurrence {
-  return { color, end, sourceText, start, uri }
+function occurrence({
+  uri,
+  start,
+  end,
+  sourceText,
+  color,
+}: {
+  uri: string
+  start: number
+  end: number
+  sourceText: string
+  color: string
+}): WorkspaceColorOccurrence {
+  return {
+    color,
+    end,
+    sourceText,
+    start,
+    uri,
+  }
 }
 
-describe(groupWorkspaceColorOccurrences, () => {
+describe('groupWorkspaceColorOccurrences', () => {
   it('groups canonical colors and deduplicates identical locations', () => {
     const result = groupWorkspaceColorOccurrences(
       [
-        occurrence('file:///b.css', 9, 13, 'red', 'rgb(255, 0, 0)'),
-        occurrence('file:///a.css', 2, 6, '#f00', 'rgb(255, 0, 0)'),
-        occurrence('file:///a.css', 2, 6, '#f00', 'rgb(255, 0, 0)'),
-        occurrence('file:///a.css', 2, 6, '#f00', 'rgb(0, 0, 0)'),
+        occurrence({
+          uri: 'file:///b.css',
+          start: 9,
+          end: 13,
+          sourceText: 'red',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 2,
+          end: 6,
+          sourceText: '#f00',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 2,
+          end: 6,
+          sourceText: '#f00',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 2,
+          end: 6,
+          sourceText: '#f00',
+          color: 'rgb(0, 0, 0)',
+        }),
       ],
       scanStats,
     )
@@ -43,21 +79,33 @@ describe(groupWorkspaceColorOccurrences, () => {
       },
     })
     expect(result.groups[0].occurrences).toStrictEqual([
-      occurrence('file:///a.css', 2, 6, '#f00', 'rgb(255, 0, 0)'),
-      occurrence('file:///b.css', 9, 13, 'red', 'rgb(255, 0, 0)'),
+      occurrence({
+        uri: 'file:///a.css',
+        start: 2,
+        end: 6,
+        sourceText: '#f00',
+        color: 'rgb(255, 0, 0)',
+      }),
+      occurrence({
+        uri: 'file:///b.css',
+        start: 9,
+        end: 13,
+        sourceText: 'red',
+        color: 'rgb(255, 0, 0)',
+      }),
     ])
   })
 
   it('preserves exact source text and generates translucent presentations', () => {
     const result = groupWorkspaceColorOccurrences(
       [
-        occurrence(
-          'file:///colors.css',
-          4,
-          26,
-          'RGB(255 0 0 / 50%)',
-          'rgba(255, 0, 0, 0.5)',
-        ),
+        occurrence({
+          uri: 'file:///colors.css',
+          start: 4,
+          end: 26,
+          sourceText: 'RGB(255 0 0 / 50%)',
+          color: 'rgba(255, 0, 0, 0.5)',
+        }),
       ],
       scanStats,
     )
@@ -77,10 +125,34 @@ describe(groupWorkspaceColorOccurrences, () => {
   it('orders groups by count and breaks ties by canonical color', () => {
     const result = groupWorkspaceColorOccurrences(
       [
-        occurrence('file:///a.css', 0, 3, 'red', 'rgb(255, 0, 0)'),
-        occurrence('file:///a.css', 4, 8, 'blue', 'rgb(0, 0, 255)'),
-        occurrence('file:///b.css', 0, 4, 'blue', 'rgb(0, 0, 255)'),
-        occurrence('file:///a.css', 9, 14, 'black', 'rgb(0, 0, 0)'),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 0,
+          end: 3,
+          sourceText: 'red',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 4,
+          end: 8,
+          sourceText: 'blue',
+          color: 'rgb(0, 0, 255)',
+        }),
+        occurrence({
+          uri: 'file:///b.css',
+          start: 0,
+          end: 4,
+          sourceText: 'blue',
+          color: 'rgb(0, 0, 255)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 9,
+          end: 14,
+          sourceText: 'black',
+          color: 'rgb(0, 0, 0)',
+        }),
       ],
       scanStats,
     )
@@ -95,9 +167,27 @@ describe(groupWorkspaceColorOccurrences, () => {
   it('orders occurrences by URI and then source offset', () => {
     const result = groupWorkspaceColorOccurrences(
       [
-        occurrence('file:///b.css', 1, 5, '#f00', 'rgb(255, 0, 0)'),
-        occurrence('file:///a.css', 20, 24, '#f00', 'rgb(255, 0, 0)'),
-        occurrence('file:///a.css', 2, 6, '#f00', 'rgb(255, 0, 0)'),
+        occurrence({
+          uri: 'file:///b.css',
+          start: 1,
+          end: 5,
+          sourceText: '#f00',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 20,
+          end: 24,
+          sourceText: '#f00',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 2,
+          end: 6,
+          sourceText: '#f00',
+          color: 'rgb(255, 0, 0)',
+        }),
       ],
       scanStats,
     )
@@ -114,9 +204,27 @@ describe(groupWorkspaceColorOccurrences, () => {
   it('counts occurrences and distinct files per group', () => {
     const result = groupWorkspaceColorOccurrences(
       [
-        occurrence('file:///a.css', 0, 4, '#f00', 'rgb(255, 0, 0)'),
-        occurrence('file:///a.css', 8, 12, '#f00', 'rgb(255, 0, 0)'),
-        occurrence('file:///b.css', 0, 3, 'red', 'rgb(255, 0, 0)'),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 0,
+          end: 4,
+          sourceText: '#f00',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///a.css',
+          start: 8,
+          end: 12,
+          sourceText: '#f00',
+          color: 'rgb(255, 0, 0)',
+        }),
+        occurrence({
+          uri: 'file:///b.css',
+          start: 0,
+          end: 3,
+          sourceText: 'red',
+          color: 'rgb(255, 0, 0)',
+        }),
       ],
       scanStats,
     )
@@ -129,7 +237,15 @@ describe(groupWorkspaceColorOccurrences, () => {
 
   it('rejects unsupported canonical colors', () => {
     const result = groupWorkspaceColorOccurrences(
-      [occurrence('file:///a.css', 0, 7, 'current', 'currentColor')],
+      [
+        occurrence({
+          uri: 'file:///a.css',
+          start: 0,
+          end: 7,
+          sourceText: 'current',
+          color: 'currentColor',
+        }),
+      ],
       scanStats,
     )
 
@@ -155,13 +271,13 @@ describe(groupWorkspaceColorOccurrences, () => {
 
   it('retains at most 1024 distinct color groups and reports omissions', () => {
     const occurrences = Array.from({ length: 1025 }, (_, index) =>
-      occurrence(
-        'file:///colors.css',
-        index * 8,
-        index * 8 + 7,
-        '#000000',
-        `rgb(${Math.floor(index / 256)}, ${index % 256}, 0)`,
-      ),
+      occurrence({
+        uri: 'file:///colors.css',
+        start: index * 8,
+        end: index * 8 + 7,
+        sourceText: '#000000',
+        color: `rgb(${Math.floor(index / 256)}, ${index % 256}, 0)`,
+      }),
     )
 
     const result = groupWorkspaceColorOccurrences(occurrences, scanStats)

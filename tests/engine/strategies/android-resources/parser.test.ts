@@ -11,6 +11,7 @@ describe('android resource XML parsing', () => {
   <style name="Theme"><item name="android:textColor">@color/alias</item></style>
 </resources>`
     const parsed = parseAndroidResourceDocument(text, true)
+
     expect(
       parsed?.declarations.map(declaration => ({
         name: text.slice(
@@ -49,6 +50,7 @@ describe('android resource XML parsing', () => {
       uppercase="@COLOR/brand" /> <!-- @color/comment -->`,
       false,
     )
+
     expect(parsed?.references.map(reference => reference.name)).toStrictEqual([
       'brand',
       'Accent',
@@ -77,8 +79,12 @@ describe('android resource XML parsing', () => {
       '<resources><color name="dynamic"><nested/></color><color name="empty"/></resources>',
       true,
     )
+
     expect(
-      parsed?.declarations.map(({ name, value }) => ({ name, value })),
+      parsed?.declarations.map(({ name, value }) => ({
+        name,
+        value,
+      })),
     ).toStrictEqual([
       { name: 'dynamic', value: null },
       { name: 'empty', value: '' },
@@ -90,8 +96,12 @@ describe('android resource XML parsing', () => {
       '<resources><string name="markup"><![CDATA[<color name="brand">#000</color> @color/ignored]]></string><color name="brand">#fff</color><color name="unsupported"><![CDATA[#000]]></color></resources>',
       true,
     )
+
     expect(
-      parsed?.declarations.map(({ name, value }) => ({ name, value })),
+      parsed?.declarations.map(({ name, value }) => ({
+        name,
+        value,
+      })),
     ).toStrictEqual([
       { name: 'brand', value: '#fff' },
       { name: 'unsupported', value: null },

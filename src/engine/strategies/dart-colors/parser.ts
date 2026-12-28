@@ -1,5 +1,6 @@
 import { hexARGBToRgb } from '../../../shared/color'
 import type { RgbaColor } from '../../../shared/color/presentation'
+import { isNonEmptyString } from '../../../shared/guards'
 import { FLUTTER_MATERIAL_COLOR_ARGB } from './material-colors'
 import { stripDartComments } from './scanner'
 
@@ -108,11 +109,13 @@ export function isDartMaterialColorNameAt(
 function parseHexColor(source: string): ParsedDartColorSource | null {
   const match = source.match(DART_COLOR_HEX_REGEX)
   const hex = match?.groups?.hex
-  if (!hex) {
+
+  if (!isNonEmptyString(hex)) {
     return null
   }
 
   const color = hexARGBToRgb(hex)
+
   if (!color) {
     return null
   }
@@ -129,15 +132,18 @@ function parseHexColor(source: string): ParsedDartColorSource | null {
  */
 function parseFromArgbColor(source: string): ParsedDartColorSource | null {
   const parameters = parsePositionalParameters(source, 'Color.fromARGB')
+
   if (parameters?.length !== 4) {
     return null
   }
 
   const channels = parameters.map(parseByteLiteral)
-  if (channels.some(channel => channel === null)) {
+
+  if (!channels.every(channel => channel !== null)) {
     return null
   }
-  const [alpha, red, green, blue] = channels as [number, number, number, number]
+
+  const [alpha, red, green, blue] = channels
 
   return {
     color: { a: alpha / 255, b: blue, g: green, r: red },
@@ -151,6 +157,7 @@ function parseFromArgbColor(source: string): ParsedDartColorSource | null {
  */
 function parseFromRgboColor(source: string): ParsedDartColorSource | null {
   const parameters = parsePositionalParameters(source, 'Color.fromRGBO')
+
   if (parameters?.length !== 4) {
     return null
   }
@@ -159,6 +166,7 @@ function parseFromRgboColor(source: string): ParsedDartColorSource | null {
   const green = parseByteLiteral(parameters[1])
   const blue = parseByteLiteral(parameters[2])
   const alpha = parseNormalizedLiteral(parameters[3])
+
   if (red === null || green === null || blue === null || alpha === null) {
     return null
   }
@@ -175,27 +183,14 @@ function parseFromRgboColor(source: string): ParsedDartColorSource | null {
  */
 function parseFromColor(source: string): ParsedDartColorSource | null {
   const parameters = parseParameters(source, 'Color.from')
+
   if (!parameters) {
     return null
   }
 
-  const namedParameters = new Map<string, string>()
-  for (const parameter of parameters) {
-    const separatorIndex = parameter.indexOf(':')
-    if (separatorIndex <= 0) {
-      return null
-    }
+  const namedParameters = parseNamedParameters(parameters)
 
-    const name = parameter.slice(0, separatorIndex).trim()
-    const sourceValue = parameter.slice(separatorIndex + 1).trim()
-    if (!sourceValue || namedParameters.has(name)) {
-      return null
-    }
-    namedParameters.set(name, sourceValue)
-  }
-
-  const allowedNames = new Set(['alpha', 'blue', 'colorSpace', 'green', 'red'])
-  if ([...namedParameters.keys()].some(name => !allowedNames.has(name))) {
+  if (!namedParameters) {
     return null
   }
 
@@ -203,11 +198,13 @@ function parseFromColor(source: string): ParsedDartColorSource | null {
   const red = parseNormalizedParameter(namedParameters, 'red')
   const green = parseNormalizedParameter(namedParameters, 'green')
   const blue = parseNormalizedParameter(namedParameters, 'blue')
+
   if (alpha === null || red === null || green === null || blue === null) {
     return null
   }
 
   const colorSpace = namedParameters.get('colorSpace')
+
   if (colorSpace !== undefined && colorSpace !== 'ColorSpace.sRGB') {
     return null
   }
@@ -224,12 +221,16 @@ function parseFromColor(source: string): ParsedDartColorSource | null {
  */
 function parseMaterialColor(source: string): ParsedDartColorSource | null {
   const name = source.match(DART_MATERIAL_COLOR_REGEX)?.groups?.name
-  const argb = name ? FLUTTER_MATERIAL_COLOR_ARGB.get(name) : undefined
-  if (!argb) {
+  const argb = isNonEmptyString(name)
+    ? FLUTTER_MATERIAL_COLOR_ARGB.get(name)
+    : undefined
+
+  if (!isNonEmptyString(argb)) {
     return null
   }
 
   const color = hexARGBToRgb(argb)
+
   if (!color) {
     return null
   }
@@ -249,9 +250,11 @@ function parsePositionalParameters(
   constructorName: string,
 ): string[] | null {
   const parameters = parseParameters(source, constructorName)
+
   if (!parameters || parameters.some(parameter => parameter.includes(':'))) {
     return null
   }
+
   return parameters
 }
 
@@ -269,6 +272,7 @@ function parseParameters(
   const body = source
     .slice(constructorName.length)
     .match(/^\s*\((?<body>[\s\S]*)\)$/u)?.groups?.body
+
   if (body === undefined) {
     return null
   }
@@ -276,12 +280,15 @@ function parseParameters(
   const parameters = stripDartComments(body)
     .split(',')
     .map(parameter => parameter.trim())
+
   if (parameters.at(-1) === '') {
     parameters.pop()
   }
+
   if (parameters.length === 0 || parameters.some(parameter => !parameter)) {
     return null
   }
+
   return parameters
 }
 
@@ -294,6 +301,7 @@ function parseByteLiteral(source: string): number | null {
   }
 
   const channel = Number(source.replaceAll('_', ''))
+
   return Number.isInteger(channel) && channel >= 0 && channel <= 255
     ? channel
     : null
@@ -307,6 +315,7 @@ function parseNormalizedParameter(
   name: string,
 ): number | null {
   const source = parameters.get(name)
+
   return source === undefined ? null : parseNormalizedLiteral(source)
 }
 
@@ -319,6 +328,7 @@ function parseNormalizedLiteral(source: string): number | null {
   }
 
   const channel = Number(source.replaceAll('_', ''))
+
   return Number.isFinite(channel) && channel >= 0 && channel <= 1
     ? channel
     : null
@@ -333,5 +343,39 @@ function toRgbaColor(color: {
   readonly g: number
   readonly r: number
 }): RgbaColor {
-  return { a: color.a ?? 1, b: color.b, g: color.g, r: color.r }
+  return {
+    a: color.a ?? 1,
+    b: color.b,
+    g: color.g,
+    r: color.r,
+  }
+}
+
+function parseNamedParameters(parameters: readonly string[]) {
+  const namedParameters = new Map<string, string>()
+
+  for (const parameter of parameters) {
+    const separatorIndex = parameter.indexOf(':')
+
+    if (separatorIndex <= 0) {
+      return null
+    }
+
+    const name = parameter.slice(0, separatorIndex).trim()
+    const sourceValue = parameter.slice(separatorIndex + 1).trim()
+
+    if (!sourceValue || namedParameters.has(name)) {
+      return null
+    }
+
+    namedParameters.set(name, sourceValue)
+  }
+
+  const allowedNames = new Set(['alpha', 'blue', 'colorSpace', 'green', 'red'])
+
+  if ([...namedParameters.keys()].some(name => !allowedNames.has(name))) {
+    return null
+  }
+
+  return namedParameters
 }

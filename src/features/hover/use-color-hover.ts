@@ -1,5 +1,6 @@
 import { onDeactivate, ref } from 'reactive-vscode'
 import type { Ref } from 'reactive-vscode'
+import type { CancellationToken, TextDocument } from 'vscode'
 import { Hover, languages, MarkdownString, Range, Uri, workspace } from 'vscode'
 import type { ColorReferenceLocation } from '../../engine/detection'
 import {
@@ -9,8 +10,10 @@ import {
 import { config } from '../../extension/config'
 import { shouldTrackDocument } from '../../extension/editor-filter'
 import { readObjectConfigValue } from '../../shared/config-value'
+import { isCancelled } from '../../shared/guards'
 import { logger } from '../../shared/logger'
 import { isUriString } from '../../shared/workspace/file-system'
+import type { ColorHover } from './color-hover'
 import {
   buildColorHoverMarkdown,
   COLOR_HOVER_COMMANDS,
@@ -37,80 +40,37 @@ export function useColorHover(
   })
   const disposable = languages.registerHoverProvider('*', {
     async provideHover(document, position, cancellationToken) {
-      if (
-        !config.enable ||
-        !config.enableHover ||
-        !shouldTrackDocument(document)
-      ) {
-        return
+      if (skipHover(document)) {
+        return undefined
       }
 
-      if (!shouldProcessLanguage(document.languageId, config.languages)) {
-        return
+      if (isCancelled(cancellationToken)) {
+        return undefined
       }
 
-      if (cancellationToken.isCancellationRequested) {
-        return
-      }
-
-      const text = document.getText()
-      const offset = document.offsetAt(position)
       const version = document.version
       const revision = dependencyRevision.value
-      const matchCacheKey = createHoverMatchCacheKey(
-        document.uri.toString(),
-        version,
-        document.languageId,
-        revision,
-        workspace.isTrusted,
-      )
-      const hover = await getColorHover({
+      const hover = await lookupHover({
+        document,
+        offset: document.offsetAt(position),
         cancellationToken,
-        config,
-        detectors: getStrategies(
-          document.languageId,
-          config,
-          document.uri.toString(),
-        ),
-        filePath: document.uri.toString(),
-        languageId: document.languageId,
+        revision,
         matchCache,
-        matchCacheKey,
-        onDetectorError: message => logger.error(message),
-        offset,
-        text,
-        workspaceIsTrusted: workspace.isTrusted,
       })
 
       if (
         !hover ||
         disposed ||
-        cancellationToken.isCancellationRequested ||
+        isCancelled(cancellationToken) ||
         document.isClosed ||
         document.version !== version ||
         dependencyRevision.value !== revision ||
-        !config.enable ||
-        !config.enableHover
+        !isHoverEnabled()
       ) {
-        return
+        return undefined
       }
 
-      const markdown = new MarkdownString(
-        buildColorHoverMarkdown(
-          hover,
-          config.enableColorNavigation ? buildDefinitionLink : undefined,
-        ),
-        true,
-      )
-      markdown.isTrusted = { enabledCommands: COLOR_HOVER_COMMANDS }
-
-      return new Hover(
-        markdown,
-        new Range(
-          document.positionAt(hover.range.start),
-          document.positionAt(hover.range.end),
-        ),
-      )
+      return renderHover(hover, document)
     },
   })
 
@@ -120,6 +80,75 @@ export function useColorHover(
     closeDisposable.dispose()
     disposable.dispose()
   })
+}
+
+function lookupHover({
+  document,
+  offset,
+  cancellationToken,
+  revision,
+  matchCache,
+}: {
+  document: TextDocument
+  offset: number
+  cancellationToken: CancellationToken
+  revision: number
+  matchCache: ColorHoverMatchCache
+}) {
+  const text = document.getText()
+  const matchCacheKey = createHoverMatchCacheKey({
+    uri: document.uri.toString(),
+    documentVersion: document.version,
+    languageId: document.languageId,
+    dependencyRevision: revision,
+    workspaceIsTrusted: workspace.isTrusted,
+  })
+
+  return getColorHover({
+    cancellationToken,
+    config,
+    detectors: getStrategies(
+      document.languageId,
+      config,
+      document.uri.toString(),
+    ),
+    filePath: document.uri.toString(),
+    languageId: document.languageId,
+    matchCache,
+    matchCacheKey,
+    onDetectorError: message => logger.error(message),
+    offset,
+    text,
+    workspaceIsTrusted: workspace.isTrusted,
+  })
+}
+
+function skipHover(document: TextDocument) {
+  return (
+    !isHoverEnabled() ||
+    !shouldTrackDocument(document) ||
+    !shouldProcessLanguage(document.languageId, config.languages)
+  )
+}
+
+function renderHover(hover: ColorHover, document: TextDocument) {
+  const markdown = new MarkdownString(
+    buildColorHoverMarkdown(
+      hover,
+      config.enableColorNavigation ? buildDefinitionLink : undefined,
+    ),
+    true,
+  )
+
+  markdown.isTrusted = { enabledCommands: COLOR_HOVER_COMMANDS }
+
+  return new Hover(
+    markdown,
+    new Range(
+      document.positionAt(hover.range.start),
+      document.positionAt(hover.range.end),
+    ),
+  )
 }
 
 /**
@@ -136,14 +165,17 @@ function buildDefinitionLink({
   column,
 }: ColorReferenceLocation) {
   const uri = isUriString(filePath) ? Uri.parse(filePath) : Uri.file(filePath)
+
   if (!['file', 'vscode-remote', 'vscode-vfs'].includes(uri.scheme)) {
-    return
+    return undefined
   }
+
   const target = uri
     .with({ fragment: '' })
     .toString()
     .replaceAll('(', '%28')
     .replaceAll(')', '%29')
+
   return `${target}#L${line},${column}`
 }
 
@@ -157,13 +189,19 @@ function buildDefinitionLink({
  * @param workspaceIsTrusted - Whether cross-file reads are currently allowed
  * @returns Serialized hover cache key
  */
-export function createHoverMatchCacheKey(
-  uri: string,
-  documentVersion: number,
-  languageId: string,
-  dependencyRevision: number,
-  workspaceIsTrusted: boolean,
-): string {
+export function createHoverMatchCacheKey({
+  uri,
+  documentVersion,
+  languageId,
+  dependencyRevision,
+  workspaceIsTrusted,
+}: {
+  uri: string
+  documentVersion: number
+  languageId: string
+  dependencyRevision: number
+  workspaceIsTrusted: boolean
+}): string {
   return JSON.stringify({
     uri,
     documentVersion,
@@ -189,4 +227,8 @@ export function createHoverMatchCacheKey(
     matchHslWithNoFunction: config.matchHslWithNoFunction,
     hslWithNoFunctionLanguages: config.hslWithNoFunctionLanguages,
   })
+}
+
+function isHoverEnabled() {
+  return config.enable && config.enableHover
 }

@@ -43,8 +43,10 @@ export function useCommands() {
   )
   useCommand(commands.adjustColorAlpha, value => adjustColorAlpha(value))
   useCommand(commands.showWorkspacePalette, () => showWorkspacePalette())
-  useCommand(commands.checkColorContrast, input =>
-    checkWorkspaceColorContrast(input),
+  useCommand(
+    commands.checkColorContrast,
+    (input: Parameters<typeof checkWorkspaceColorContrast>[0]) =>
+      checkWorkspaceColorContrast(input),
   )
 
   useCommand(INTERNAL_COMMANDS.getHighlightState, value =>

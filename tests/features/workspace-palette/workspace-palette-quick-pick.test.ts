@@ -1,11 +1,10 @@
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QuickInputButton } from 'vscode'
 import type {
   WorkspaceColorGroup,
   WorkspacePaletteResult,
 } from '../../../src/features/workspace-palette/types'
-
-/* oxlint-disable vitest/prefer-import-in-mock -- partial VS Code boundary mocks intentionally avoid module-shape checking */
 
 const mocks = vi.hoisted(() => {
   interface MockQuickPickItem {
@@ -56,11 +55,11 @@ const mocks = vi.hoisted(() => {
     ) => unknown)[] = []
     private readonly hideListeners: (() => unknown)[] = []
 
-    public dispose(): void {
+    public dispose() {
       this.disposed = true
     }
 
-    public hide(): void {
+    public hide() {
       for (const listener of this.hideListeners) {
         listener()
       }
@@ -69,46 +68,30 @@ const mocks = vi.hoisted(() => {
     public onDidAccept(listener: () => unknown): {
       readonly dispose: () => void
     } {
-      this.acceptListeners.push(listener)
-      return {
-        dispose: () =>
-          MockQuickPick.removeListener(this.acceptListeners, listener),
-      }
+      return MockQuickPick.subscribe(this.acceptListeners, listener)
     }
 
     public onDidHide(listener: () => unknown): {
       readonly dispose: () => void
     } {
-      this.hideListeners.push(listener)
-      return {
-        dispose: () =>
-          MockQuickPick.removeListener(this.hideListeners, listener),
-      }
+      return MockQuickPick.subscribe(this.hideListeners, listener)
     }
 
     public onDidTriggerItemButton(
       listener: (event: MockQuickPickItemButtonEvent) => unknown,
     ): { readonly dispose: () => void } {
-      this.buttonListeners.push(listener)
-      return {
-        dispose: () =>
-          MockQuickPick.removeListener(this.buttonListeners, listener),
-      }
+      return MockQuickPick.subscribe(this.buttonListeners, listener)
     }
 
     public onDidTriggerButton(
       listener: (button: QuickInputButton) => unknown,
     ): { readonly dispose: () => void } {
-      this.quickButtonListeners.push(listener)
-      return {
-        dispose: () =>
-          MockQuickPick.removeListener(this.quickButtonListeners, listener),
-      }
+      return MockQuickPick.subscribe(this.quickButtonListeners, listener)
     }
 
     public show = vi.fn<() => void>()
 
-    public async accept(item: MockQuickPickItem | undefined): Promise<void> {
+    public async accept(item: MockQuickPickItem | undefined) {
       this.selectedItems = [item]
       await Promise.all(this.acceptListeners.map(listener => listener()))
     }
@@ -116,22 +99,29 @@ const mocks = vi.hoisted(() => {
     public async triggerButton(
       item: MockQuickPickItem,
       button: QuickInputButton,
-    ): Promise<void> {
+    ) {
       await Promise.all(
         this.buttonListeners.map(listener => listener({ button, item })),
       )
     }
 
-    public async triggerQuickButton(button: QuickInputButton): Promise<void> {
+    public async triggerQuickButton(button: QuickInputButton) {
       await Promise.all(
         this.quickButtonListeners.map(listener => listener(button)),
       )
     }
 
-    private static removeListener<T>(listeners: T[], listener: T): void {
-      const index = listeners.indexOf(listener)
-      if (index !== -1) {
-        listeners.splice(index, 1)
+    private static subscribe<T>(listeners: T[], listener: T) {
+      listeners.push(listener)
+
+      return {
+        dispose() {
+          const index = listeners.indexOf(listener)
+
+          if (index !== -1) {
+            listeners.splice(index, 1)
+          }
+        },
       }
     }
   }
@@ -153,9 +143,7 @@ const mocks = vi.hoisted(() => {
     showWarningMessage:
       vi.fn<(...args: readonly unknown[]) => Promise<unknown>>(),
     withProgress:
-      vi.fn<
-        (options: unknown, task: MockProgressTask) => Promise<unknown> | unknown
-      >(),
+      vi.fn<(options: unknown, task: MockProgressTask) => unknown>(),
   }
 })
 
@@ -195,15 +183,19 @@ vi.mock('vscode', () => ({
     }
   },
   Uri: {
-    parse: (value: string) => ({
-      path: value.replace('file://', ''),
-      toString: () => value,
-    }),
+    parse(value: string) {
+      return {
+        path: value.replace('file://', ''),
+        toString: () => value,
+      }
+    },
   },
   window: {
-    createQuickPick: () => {
+    createQuickPick() {
       const pick = new mocks.MockQuickPick()
+
       mocks.picks.push(pick)
+
       return pick
     },
     showInformationMessage: mocks.showInformationMessage,
@@ -299,6 +291,7 @@ describe('workspace palette Quick Pick', () => {
       await import('../../../src/extension/commands/workspace-palette')
 
     const session = showWorkspacePalette()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
 
     expect(mocks.withProgress).toHaveBeenCalledWith(
@@ -356,6 +349,7 @@ describe('workspace palette Quick Pick', () => {
   it('does not show a stale picker for empty or cancelled scans', async () => {
     const { showWorkspacePalette } =
       await import('../../../src/extension/commands/workspace-palette')
+
     mocks.scanWorkspacePalette.mockResolvedValueOnce({
       groups: [],
       occurrenceTruncated: false,
@@ -380,7 +374,7 @@ describe('workspace palette Quick Pick', () => {
       await import('../../../src/extension/commands/workspace-palette')
 
     await expect(
-      checkWorkspaceColorContrast({ palette: {} } as never),
+      checkWorkspaceColorContrast(fromPartial({ palette: {} })),
     ).resolves.toBeUndefined()
 
     expect(mocks.scanWorkspacePalette).not.toHaveBeenCalled()
@@ -391,6 +385,7 @@ describe('workspace palette Quick Pick', () => {
     const { showWorkspacePalette } =
       await import('../../../src/extension/commands/workspace-palette')
     const session = showWorkspacePalette()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     const pick = mocks.picks[0]
     const item = pick.items[0]
@@ -407,9 +402,11 @@ describe('workspace palette Quick Pick', () => {
     const { showWorkspacePalette } =
       await import('../../../src/extension/commands/workspace-palette')
     const session = showWorkspacePalette()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     const groupPick = mocks.picks[0]
     const groupItem = groupPick.items[0]
+
     await groupPick.triggerButton(groupItem, groupItem.buttons[1])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(2))
     expect(mocks.picks[1].title).toBe('Use Selected Color As')
@@ -429,6 +426,7 @@ describe('workspace palette Quick Pick', () => {
     const { showWorkspacePalette } =
       await import('../../../src/extension/commands/workspace-palette')
     const session = showWorkspacePalette()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     await mocks.picks[0].accept(mocks.picks[0].items[0])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(2))
@@ -439,16 +437,20 @@ describe('workspace palette Quick Pick', () => {
       'hsl(0 100% 50%)',
       'oklch(62.8% 0.2577 29.23)',
     ]
+
     for (let index = 0; index < expected.length; index++) {
       const pick = mocks.picks.at(-1)!
+
       await pick.accept(pick.items[index])
       await vi.waitFor(() => expect(mocks.picks).toHaveLength(3 + index))
     }
+
     expect(mocks.clipboardWrite.mock.calls.map(call => call[0])).toStrictEqual(
       expected,
     )
 
     const occurrencePick = mocks.picks.at(-1)!
+
     await occurrencePick.triggerQuickButton(QuickInputButtons.Back)
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(7))
     expect(mocks.picks.at(-1)!.title).toContain('Workspace Palette')
@@ -462,6 +464,7 @@ describe('workspace palette Quick Pick', () => {
     const { showWorkspacePalette } =
       await import('../../../src/extension/commands/workspace-palette')
     const session = showWorkspacePalette()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     await mocks.picks[0].accept(mocks.picks[0].items[0])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(2))
@@ -481,14 +484,20 @@ describe('workspace palette Quick Pick', () => {
       revealRange: vi.fn<(selection: unknown) => void>(),
       selection: undefined,
     }
+
     mocks.openTextDocument.mockResolvedValueOnce({
       getText: () => '#ff0000',
-      positionAt: (offset: number) => ({ offset }),
+      positionAt(offset: number) {
+        return {
+          offset,
+        }
+      },
     })
     mocks.showTextDocument.mockResolvedValueOnce(editor)
     const { showWorkspacePalette } =
       await import('../../../src/extension/commands/workspace-palette')
     const session = showWorkspacePalette()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     await mocks.picks[0].accept(mocks.picks[0].items[0])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(2))
@@ -504,11 +513,16 @@ describe('workspace palette Quick Pick', () => {
   it('warns and returns to occurrences when source text is stale', async () => {
     mocks.openTextDocument.mockResolvedValueOnce({
       getText: () => '#00ff00',
-      positionAt: (offset: number) => ({ offset }),
+      positionAt(offset: number) {
+        return {
+          offset,
+        }
+      },
     })
     const { showWorkspacePalette } =
       await import('../../../src/extension/commands/workspace-palette')
     const session = showWorkspacePalette()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     await mocks.picks[0].accept(mocks.picks[0].items[0])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(2))
@@ -530,6 +544,7 @@ describe('workspace palette Quick Pick', () => {
       background: { color: black.color },
       foreground: { color: white.color },
     })
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
 
     expect(mocks.scanWorkspacePalette).not.toHaveBeenCalled()
@@ -560,6 +575,7 @@ describe('workspace palette Quick Pick', () => {
       background: { color: black.color },
       foreground: { color: translucentWhite.color },
     })
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     expect(mocks.picks[0].items).toContainEqual(
       expect.objectContaining({
@@ -598,6 +614,7 @@ describe('workspace palette Quick Pick', () => {
       await import('../../../src/extension/commands/workspace-palette')
 
     let session = checkWorkspaceColorContrast(input)
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     const changeBackground = mocks.picks[0].items.find(
       item => item.action === 'background',
@@ -605,6 +622,7 @@ describe('workspace palette Quick Pick', () => {
     const changeForeground = mocks.picks[0].items.find(
       item => item.action === 'foreground',
     )
+
     expect(changeBackground).toBeDefined()
     expect(changeForeground).toBeDefined()
     await mocks.picks[0].accept(changeBackground)
@@ -637,6 +655,7 @@ describe('workspace palette Quick Pick', () => {
     const { checkWorkspaceColorContrast } =
       await import('../../../src/extension/commands/workspace-palette')
     const session = checkWorkspaceColorContrast()
+
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(1))
     expect(mocks.picks[0].items[0].iconPath?.toString()).toMatch(
       /^data:image\/svg\+xml;base64,/u,
@@ -654,6 +673,7 @@ describe('workspace palette Quick Pick', () => {
     await mocks.picks[1].accept(mocks.picks[1].items[1])
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(3))
     const rerun = mocks.picks[2].items.find(item => item.action === 'rerun')
+
     await mocks.picks[2].accept(rerun)
     await vi.waitFor(() => expect(mocks.picks).toHaveLength(4))
 

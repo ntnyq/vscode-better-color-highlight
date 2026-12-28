@@ -2,7 +2,6 @@ import { isString } from '@ntnyq/utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveTailwindTheme } from '../../../../src/engine/strategies/tailwind-theme/resolver'
 import type * as Sources from '../../../../src/engine/strategies/tailwind-theme/sources'
-import type * as WorkspaceFileSystem from '../../../../src/shared/workspace/file-system'
 import type { WorkspaceFindFilesPattern } from '../../../../src/shared/workspace/file-system'
 
 interface TestStat {
@@ -17,16 +16,20 @@ const directories = new Set<string>()
 const matches = new Map<string, string[]>()
 const readFile = vi.fn<(path: string) => Promise<string>>(path => {
   const text = texts.get(path)
+
   if (text === undefined) {
     throw new Error(`Unreadable: ${path}`)
   }
+
   return Promise.resolve(text)
 })
 const statFile = vi.fn<(path: string) => Promise<TestStat>>(path => {
   const stat = stats.get(path)
+
   if (!stat) {
     throw new Error(`Missing: ${path}`)
   }
+
   return Promise.resolve(stat)
 })
 const isDirectory = vi.fn<(path: string) => Promise<boolean>>(path =>
@@ -43,14 +46,13 @@ const findFiles = vi.fn<
 
 vi.mock(
   import('../../../../src/shared/workspace/file-system'),
-  async importActual =>
-    ({
-      ...(await importActual()),
-      findWorkspaceFiles: findFiles,
-      readWorkspaceFile: readFile,
-      statWorkspaceFile: statFile,
-      workspacePathIsDirectory: isDirectory,
-    }) as unknown as Partial<typeof WorkspaceFileSystem>,
+  async importActual => ({
+    ...(await importActual()),
+    findWorkspaceFiles: findFiles,
+    readWorkspaceFile: readFile,
+    statWorkspaceFile: statFile,
+    workspacePathIsDirectory: isDirectory,
+  }),
 )
 
 describe('loadTailwindThemeSources', () => {
@@ -65,6 +67,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('keeps cross-file loading disabled for empty paths and untrusted workspaces', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile('/repo/theme.css', '@theme { --color-brand: red; }')
 
     const disabled = await loadTailwindThemeSources('@theme {}', {
@@ -88,6 +91,7 @@ describe('loadTailwindThemeSources', () => {
   it('starts no theme read after cancellation during a deferred source stat', async () => {
     const { loadTailwindThemeSources } = await importSources()
     const deferred = Promise.withResolvers<TestStat>()
+
     statFile.mockReturnValueOnce(deferred.promise)
     let cancelled = false
     const promise = loadTailwindThemeSources('', {
@@ -113,6 +117,7 @@ describe('loadTailwindThemeSources', () => {
   it('skips configured stylesheets when no valid utility needs a theme', async () => {
     const { findTailwindThemeColors } =
       await import('../../../../src/engine/strategies/tailwind-theme')
+
     setFile('/repo/theme.css', '@theme { --color-brand: red; }')
     const result = findTailwindThemeColors(
       '<div class="flex bg- debug-red-500">',
@@ -135,6 +140,7 @@ describe('loadTailwindThemeSources', () => {
     const directory = '/repo/themes'
     const nested = '/repo/themes/nested.css'
     const globbed = '/repo/shared/colors.css'
+
     directories.add(directory)
     matches.set(key({ basePath: directory, pattern: '**/*.css' }), [nested])
     matches.set(key({ basePath: '/repo', pattern: 'shared/*.css' }), [globbed])
@@ -159,6 +165,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('follows relative CSS imports and references, detects tailwindcss, and rejects unsafe specifiers', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile(
       '/repo/theme.css',
       [
@@ -202,6 +209,7 @@ describe('loadTailwindThemeSources', () => {
     'follows dependencies from current unsaved %s documents before configured sources',
     async (languageId, extension) => {
       const { loadTailwindThemeSources } = await importSources()
+
       setFile('/repo/imported.css', '@theme { --color-imported: blue; }')
       setFile('/repo/configured.css', '@theme { --color-configured: green; }')
 
@@ -242,6 +250,7 @@ describe('loadTailwindThemeSources', () => {
       const referencedPath = '/repo/referenced.css'
       const importedText = '@theme { --color-imported: #112233; }'
       const referencedText = '@theme { --color-brand: #abcdef; }'
+
       setFile(importedPath, importedText)
       setFile(referencedPath, referencedText)
       setFile('/repo/configured.css', '@theme { --color-fallback: red; }')
@@ -297,6 +306,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('gives current unsaved declarations precedence over imported and configured fallbacks', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile('/repo/imported.css', '@theme { --color-brand: #111111; }')
     setFile('/repo/configured.css', '@theme { --color-brand: #222222; }')
     const currentText =
@@ -331,6 +341,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('traverses unsaved dependencies when the configured root is the current stylesheet', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile('/repo/dependency.css', '@theme { --color-dependency: blue; }')
 
     const result = await loadTailwindThemeSources(
@@ -352,6 +363,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('deduplicates file URI and fsPath identities without changing source order', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile(
       'file:///repo/shared.css',
       '@reference "./current.css"; @theme { --color-shared: blue; }',
@@ -376,6 +388,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('isolates unreadable and oversized sources and stops cycles', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile('/repo/a.css', '@import "./b.css";')
     setFile('/repo/b.css', '@import "./a.css"; @theme {}')
     stats.set('/repo/large.css', { mtimeMs: 1, size: 512 * 1024 + 1 })
@@ -399,9 +412,11 @@ describe('loadTailwindThemeSources', () => {
   it('enforces one 32-file request budget and import depth five', async () => {
     const { loadTailwindThemeSources } = await importSources()
     const configured = Array.from({ length: 40 }, (_, index) => `f${index}.css`)
+
     for (let index = 0; index < 40; index++) {
       setFile(`/repo/f${index}.css`, '@theme {}')
     }
+
     for (let depth = 0; depth <= 6; depth++) {
       setFile(
         `/depth/d${depth}.css`,
@@ -438,12 +453,14 @@ describe('loadTailwindThemeSources', () => {
       tailwindStylesheetPaths: ['theme.css'],
       workspaceIsTrusted: true,
     } as const
+
     setFile('/repo/theme.css', '@theme { --color-brand: red; }', 1, 1)
 
     const first = await loadTailwindThemeSources(
       '@theme { --color-live: red; }',
       options,
     )
+
     await loadTailwindThemeSources('', options)
     setFile('/repo/theme.css', '@theme { --color-brand: blue; }', 1, 2)
     await loadTailwindThemeSources('', options)
@@ -463,6 +480,7 @@ describe('loadTailwindThemeSources', () => {
       tailwindStylesheetPaths: ['theme.css'],
       workspaceIsTrusted: true,
     } as const
+
     setFile('/repo/theme.css', '@theme { --color-brand: red; }', 1)
 
     await loadTailwindThemeSources('', options)
@@ -475,6 +493,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('isolates the third unique source while allowing cached repeats', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile('/repo/one.css', '@theme { --color-one: red; }')
     setFile('/repo/two.css', '@theme { --color-two: blue; }')
     setFile('/repo/three.css', '@theme { --color-three: green; }')
@@ -510,9 +529,11 @@ describe('loadTailwindThemeSources', () => {
 
   it('claims configured paths before directory and file metadata probes', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     setFile('/repo/theme.css', '@theme { --color-brand: red; }')
 
     const exhaustedBudget = createTestBudget(1)
+
     exhaustedBudget.tryClaim('/repo/already-claimed.css')
     const refused = await loadTailwindThemeSources('', {
       filePath: '/repo/page.html',
@@ -521,6 +542,7 @@ describe('loadTailwindThemeSources', () => {
       workspaceIsTrusted: true,
       workspaceReadBudget: exhaustedBudget,
     })
+
     expect(refused.map(source => source.filePath)).toStrictEqual([
       '/repo/page.html',
     ])
@@ -529,6 +551,7 @@ describe('loadTailwindThemeSources', () => {
     expect(readFile).not.toHaveBeenCalled()
 
     const repeatedBudget = createTestBudget(1)
+
     repeatedBudget.tryClaim('/repo/theme.css')
     const allowed = await loadTailwindThemeSources('', {
       filePath: '/repo/page.html',
@@ -537,6 +560,7 @@ describe('loadTailwindThemeSources', () => {
       workspaceIsTrusted: true,
       workspaceReadBudget: repeatedBudget,
     })
+
     expect(allowed.map(source => source.filePath)).toStrictEqual([
       '/repo/theme.css',
       '/repo/page.html',
@@ -548,6 +572,7 @@ describe('loadTailwindThemeSources', () => {
 
   it('discovers configured directories and globs within the shared budget', async () => {
     const { loadTailwindThemeSources } = await importSources()
+
     directories.add('/repo/themes')
     matches.set(key({ basePath: '/repo/themes', pattern: '**/*.css' }), [
       '/repo/themes/brand.css',
@@ -606,16 +631,21 @@ function key(pattern: string | WorkspaceFindFilesPattern): string {
  */
 function createTestBudget(maximum: number) {
   const claimed = new Set<string>()
+
   return {
     tryClaim(identity: string) {
       const canonicalIdentity = identity.replace(/^file:\/\//u, '')
+
       if (claimed.has(canonicalIdentity)) {
         return true
       }
+
       if (claimed.size >= maximum) {
         return false
       }
+
       claimed.add(canonicalIdentity)
+
       return true
     },
   }

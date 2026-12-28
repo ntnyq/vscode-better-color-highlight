@@ -8,6 +8,7 @@ import {
   parseAndroidColor,
 } from '../../../src/engine/strategies/android-colors'
 import { findColorFunctions } from '../../../src/engine/strategies/color-functions'
+import { requireValue } from '../../require-value'
 
 describe('android static colors', () => {
   it.each([
@@ -89,6 +90,7 @@ describe('android static colors', () => {
   it('bounds malformed calls and continues scanning later valid calls', () => {
     expect(findAndroidColors('Color(/*'.repeat(1000))).toStrictEqual([])
     const source = `Color(${' '.repeat(5000)}255, 0, 0); Color(255, 0, 0)`
+
     expect(findAndroidColors(source)).toHaveLength(1)
     expect(findAndroidColors(source)[0].start).toBe(
       source.lastIndexOf('Color('),
@@ -106,8 +108,9 @@ describe('android static colors', () => {
   ])('round-trips source-preserving edits for %s', source => {
     const parsed = parseAndroidColor(source)
     const next = { r: 0, g: 128, b: 255, a: 0.4 }
-    const replacement = parsed?.format(next) ?? ''
+    const replacement = requireValue(parsed?.format(next))
     const roundTrip = parseAndroidColor(replacement)?.color
+
     expect(roundTrip?.r).toBeCloseTo(next.r, 2)
     expect(roundTrip?.g).toBeCloseTo(next.g, 2)
     expect(roundTrip?.b).toBeCloseTo(next.b, 2)
@@ -116,8 +119,10 @@ describe('android static colors', () => {
 
   it('preserves comments, named argument order, and float suffixes', () => {
     const commented = 'Color(1f, 0f, 0f // note: original\n)'
-    const replacement =
-      parseAndroidColor(commented)?.format({ r: 255, g: 0, b: 0, a: 0.5 }) ?? ''
+    const replacement = requireValue(
+      parseAndroidColor(commented)?.format({ r: 255, g: 0, b: 0, a: 0.5 }),
+    )
+
     expect(replacement).toBe('Color(1f, 0f, 0f, 0.5f // note: original\n)')
     expect(parseAndroidColor(replacement)?.color.a).toBe(0.5)
     expect(
@@ -152,12 +157,19 @@ describe('android static colors', () => {
       b: 0,
       a: 0.5,
     })
+
     expect(replacement).toBe(expected)
-    expect(parseAndroidColor(replacement ?? '', 'java')?.color).toStrictEqual({
+    expect(
+      parseAndroidColor(requireValue(replacement), 'java')?.color,
+    ).toStrictEqual({
       r: 0,
       g: 255,
       b: 0,
-      a: source.includes('1F') ? 0.5 : 128 / 255,
+      a: expectedAlpha(source),
     })
   })
 })
+
+function expectedAlpha(source: string): number {
+  return source.includes('1F') ? 0.5 : 128 / 255
+}

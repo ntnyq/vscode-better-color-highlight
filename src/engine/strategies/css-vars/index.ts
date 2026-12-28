@@ -1,4 +1,4 @@
-/* oxlint-disable unicorn/prefer-export-from -- Resolver APIs are both consumed and re-exported here. */
+import { isNonEmptyString, isCancelled } from '../../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../../detection'
 import { collectCssVarDeclarations } from './parser'
 import {
@@ -40,12 +40,10 @@ export async function findCssVars(
   text: string,
   context?: StrategyContext,
 ): Promise<ColorMatch[]> {
-  if (
-    context?.signal?.isCancellationRequested ||
-    !CSS_VAR_CALL_REGEX.test(text)
-  ) {
+  if (isCancelled(context?.signal) || !CSS_VAR_CALL_REGEX.test(text)) {
     return []
   }
+
   const currentDeclarations = collectCssVarDeclarations(text, {
     includeTopLevelDeclarations: true,
     topLevelSelector: ':root',
@@ -54,7 +52,7 @@ export async function findCssVars(
   const externalDeclarations =
     context?.resolveCssVariablesAcrossFiles === true &&
     context.workspaceIsTrusted !== false &&
-    context.filePath
+    isNonEmptyString(context.filePath)
       ? await loadCssVarSourceDeclarations({
           filePath: context.filePath,
           signal: context.signal,

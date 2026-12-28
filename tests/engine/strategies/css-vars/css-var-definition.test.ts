@@ -10,10 +10,15 @@ import {
  */
 function rangeOf(text: string, value: string, occurrence = 0) {
   let start = -1
+
   for (let index = 0; index <= occurrence; index++) {
     start = text.indexOf(value, start + 1)
   }
-  return { start, end: start + value.length }
+
+  return {
+    start,
+    end: start + value.length,
+  }
 }
 
 /**
@@ -29,7 +34,7 @@ function optionsFor(text: string) {
   }
 }
 
-describe(resolveCssVarDefinition, () => {
+describe('resolveCssVarDefinition', () => {
   it('returns precise origin and declaration ranges', async () => {
     const text = ':root { --brand: #0ea5e9; } .card { color: var(--brand); }'
 
@@ -114,6 +119,7 @@ describe(resolveCssVarDefinition, () => {
       text.indexOf('var(--brand)') + 6,
       optionsFor(text),
     )
+
     expect(target?.targetSelectionRange).toStrictEqual(
       rangeOf(text, '--brand', 1),
     )
@@ -127,6 +133,7 @@ describe(resolveCssVarDefinition, () => {
       text.indexOf('var(--brand)') + 6,
       optionsFor(text),
     )
+
     expect(target?.targetSelectionRange).toStrictEqual(rangeOf(text, '--brand'))
   })
 
@@ -157,6 +164,7 @@ describe(resolveCssVarDefinition, () => {
       text.lastIndexOf('var(--brand)') + 6,
       optionsFor(text),
     )
+
     expect(target?.targetSelectionRange).toStrictEqual(rangeOf(text, '--brand'))
   })
 
@@ -189,6 +197,7 @@ describe(resolveCssVarDefinition, () => {
       text.lastIndexOf('var(--brand)') + 6,
       optionsFor(text),
     )
+
     expect(target?.targetSelectionRange).toStrictEqual(rangeOf(text, '--brand'))
   })
 

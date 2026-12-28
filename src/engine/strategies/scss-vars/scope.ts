@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type {
   RangedVariableDefinition,
   VariableUsage,
@@ -46,6 +47,7 @@ const MAX_SCOPE_DEPTH = 256
  */
 function normalizeScssVariableKey(name: string): string {
   const memberStart = name.lastIndexOf('.') + 1
+
   return (
     name.slice(0, memberStart) + name.slice(memberStart).replaceAll('_', '-')
   )
@@ -73,20 +75,51 @@ export function bindScssVariables(
   readonly definitions: Map<string, RangedVariableDefinition>
   readonly usages: readonly BoundScssUsage[]
 } {
-  const root: ScssScope = {
-    definitions: new Map(
-      [...initialDefinitions].map(([name, definition]) => [
-        normalizeScssVariableKey(name),
-        definition,
-      ]),
-    ),
-    kind: 'static',
+  return new ScssBindings(
+    text,
+    filePath,
+    initialDefinitions,
+    privateDefinitions,
+  ).collect()
+}
+
+function parseAssignment(rawValue: string) {
+  let value = rawValue.trim()
+  let isDefault = false
+  let isGlobal = false
+
+  for (let index = 0; index < 2; index++) {
+    const flag = value.match(/\s*!(?<flag>default|global)\s*$/u)
+
+    if (!flag) {
+      break
+    }
+
+    isDefault ||= flag.groups?.flag === 'default'
+    isGlobal ||= flag.groups?.flag === 'global'
+    value = value.slice(0, flag.index).trimEnd()
   }
-  const scopes = [root]
-  const usages: BoundScssUsage[] = []
-  let statementStart = 0
-  let expressionDepth = 0
-  let pending:
+
+  return {
+    value,
+    isGlobal,
+    isDefault,
+  }
+}
+
+class ScssBindings {
+  private readonly text: string
+  private readonly filePath: string
+  private readonly root: ScssScope
+  private readonly scopes: ScssScope[]
+  private readonly privateDefinitions: ReadonlyMap<
+    string,
+    RangedVariableDefinition
+  >
+  private readonly usages: BoundScssUsage[] = []
+  private statementStart = 0
+  private expressionDepth = 0
+  private pending:
     | {
         readonly name: string
         readonly start: number
@@ -94,54 +127,121 @@ export function bindScssVariables(
       }
     | undefined
 
-  function currentScope(): ScssScope {
-    return scopes[scopes.length - 1]
+  constructor(
+    text: string,
+    filePath: string,
+    initialDefinitions: ReadonlyMap<string, RangedVariableDefinition>,
+    privateDefinitions: ReadonlyMap<string, RangedVariableDefinition>,
+  ) {
+    this.text = text
+    this.filePath = filePath
+    this.privateDefinitions = privateDefinitions
+    this.root = {
+      definitions: new Map(
+        [...initialDefinitions].map(([name, definition]) => [
+          normalizeScssVariableKey(name),
+          definition,
+        ]),
+      ),
+      kind: 'static',
+    }
+    this.scopes = [this.root]
+  }
+  private currentScope(): ScssScope {
+    return this.scopes[this.scopes.length - 1]
   }
 
-  function lookup(name: string): RangedVariableDefinition | undefined {
+  private lookup(initialName: string): RangedVariableDefinition | undefined {
+    let name = initialName
+
     name = normalizeScssVariableKey(name)
-    for (let index = scopes.length - 1; index >= 0; index--) {
-      const definition = scopes[index].definitions.get(name)
+
+    for (let index = this.scopes.length - 1; index >= 0; index--) {
+      const definition = this.scopes[index].definitions.get(name)
+
       if (definition) {
         return definition
       }
     }
-    return privateDefinitions.get(name)
+
+    return this.privateDefinitions.get(name)
   }
 
-  function assign(end: number): void {
-    if (!pending) {
+  private assign(end: number) {
+    if (!this.pending) {
       return
     }
-    const { name: sourceName, start, valueStart } = pending
+
+    const { name: sourceName, start, valueStart } = this.pending
     const name = normalizeScssVariableKey(sourceName)
-    pending = undefined
-    const rawValue = text.slice(valueStart, end)
-    let value = rawValue.trim()
-    let isDefault = false
-    let isGlobal = false
-    for (let index = 0; index < 2; index++) {
-      const flag = value.match(/\s*!(?<flag>default|global)\s*$/u)
-      if (!flag) {
-        break
-      }
-      isDefault ||= flag.groups?.flag === 'default'
-      isGlobal ||= flag.groups?.flag === 'global'
-      value = value.slice(0, flag.index).trimEnd()
-    }
-    const scope = currentScope()
+
+    this.pending = undefined
+    const rawValue = this.text.slice(valueStart, end)
+    const { value, isGlobal, isDefault } = parseAssignment(rawValue)
+    const scope = this.currentScope()
+
     if (scope.kind === 'deferred') {
       return
     }
-    const previous = isGlobal ? root.definitions.get(name) : lookup(name)
-    if (isDefault && previous && previous.value !== 'null') {
+
+    const previous = isGlobal
+      ? this.root.definitions.get(name)
+      : this.lookup(name)
+
+    if (keepDefault(isDefault, previous)) {
       return
     }
+
+    const { declaration, target } = this.resolveAssignment(
+      sourceName,
+      start,
+      valueStart,
+      { rawValue, value },
+    )
+
+    if (scope.kind === 'dynamic') {
+      // Control-flow assignment may mutate an outer binding. Its outcome is
+      // unknown without executing Sass, so invalidate that binding instead.
+      const owner = isGlobal
+        ? this.root
+        : this.scopes.findLast(item => item.definitions.has(name))
+
+      owner?.definitions.set(name, { ...declaration, value: '' })
+
+      return
+    }
+
+    const owner = isGlobal ? this.root : scope
+
+    owner.definitions.set(name, target ?? { ...declaration, value: '' })
+  }
+
+  private openScope(start: number) {
+    const prelude = this.text.slice(this.statementStart, start)
+    let kind = this.currentScope().kind
+
+    if (kind === 'static') {
+      if (/@(?:mixin|function|include)\b/u.test(prelude)) {
+        kind = 'deferred'
+      } else if (/@(?:if|else|each|for|while)\b/u.test(prelude)) {
+        kind = 'dynamic'
+      }
+    }
+
+    this.scopes.push({ definitions: new Map(), kind })
+  }
+
+  private resolveAssignment(
+    sourceName: string,
+    start: number,
+    valueStart: number,
+    { rawValue, value }: { rawValue: string; value: string },
+  ) {
     const valueOffset =
       valueStart + rawValue.length - rawValue.trimStart().length
     const declaration: RangedVariableDefinition = {
       name: sourceName,
-      filePath,
+      filePath: this.filePath,
       nameRange: { start, end: start + sourceName.length + 1 },
       valueRange: { start: valueOffset, end: valueOffset + value.length },
       value: value.replaceAll(/!important\b/gu, '').trim(),
@@ -150,87 +250,143 @@ export function bindScssVariables(
       /^(?:(?<namespace>[-\w]+)\.)?\$(?<name>[-\w]+)$/u,
     )?.groups
     const target = alias
-      ? lookup(`${alias.namespace ? `${alias.namespace}.` : ''}${alias.name}`)
+      ? this.lookup(
+          `${alias.namespace ? `${alias.namespace}.` : ''}${alias.name}`,
+        )
       : declaration
-    if (scope.kind === 'dynamic') {
-      // Control-flow assignment may mutate an outer binding. Its outcome is
-      // unknown without executing Sass, so invalidate that binding instead.
-      const owner = isGlobal
-        ? root
-        : scopes.findLast(item => item.definitions.has(name))
-      owner?.definitions.set(name, { ...declaration, value: '' })
-      return
+
+    return {
+      declaration,
+      target,
     }
-    const owner = isGlobal ? root : scope
-    owner.definitions.set(name, target ?? { ...declaration, value: '' })
   }
 
-  for (const token of text.matchAll(TOKEN_REGEX)) {
+  private isTrivia(source: string, start: number) {
+    if (source.startsWith('//') || source.startsWith('/*')) {
+      if (!this.text.slice(this.statementStart, start).trim()) {
+        this.statementStart = start + source.length
+      }
+
+      return true
+    }
+
+    if (source.startsWith('"') || source.startsWith("'")) {
+      return true
+    }
+
+    if (source === '(' || source === '[') {
+      this.expressionDepth++
+
+      return true
+    }
+
+    if (source === ')' || source === ']') {
+      this.expressionDepth = Math.max(0, this.expressionDepth - 1)
+
+      return true
+    }
+
+    return false
+  }
+  private consume(token: RegExpExecArray) {
     const source = token[0]
     const start = token.index
-    if (source.startsWith('//') || source.startsWith('/*')) {
-      if (!text.slice(statementStart, start).trim()) {
-        statementStart = start + source.length
-      }
-      continue
+
+    if (this.isTrivia(source, start)) {
+      return true
     }
-    if (source.startsWith('"') || source.startsWith("'")) {
-      continue
-    }
-    if (source === '(' || source === '[') {
-      expressionDepth++
-      continue
-    }
-    if (source === ')' || source === ']') {
-      expressionDepth = Math.max(0, expressionDepth - 1)
-      continue
-    }
+
     if (source === ';' || source === '}') {
-      if (expressionDepth > 0) {
-        continue
+      if (this.expressionDepth > 0) {
+        return true
       }
-      assign(start)
-      if (source === '}' && scopes.length > 1) {
-        scopes.pop()
+
+      this.assign(start)
+
+      if (source === '}' && this.scopes.length > 1) {
+        this.scopes.pop()
       }
-      statementStart = start + 1
-      continue
+
+      this.statementStart = start + 1
+
+      return true
     }
+
     if (source === '{') {
-      if (scopes.length >= MAX_SCOPE_DEPTH) {
-        return { definitions: new Map(), usages: [] }
+      if (this.scopes.length >= MAX_SCOPE_DEPTH) {
+        return false
       }
-      const prelude = text.slice(statementStart, start)
-      let kind = currentScope().kind
-      if (kind === 'static') {
-        if (/@(?:mixin|function|include)\b/u.test(prelude)) {
-          kind = 'deferred'
-        } else if (/@(?:if|else|each|for|while)\b/u.test(prelude)) {
-          kind = 'dynamic'
-        }
-      }
-      scopes.push({ definitions: new Map(), kind })
-      statementStart = start + 1
-      continue
+
+      this.openScope(start)
+      this.statementStart = start + 1
+
+      return true
     }
-    const name = token.groups?.name
-    if (!name || /[-\w$.]/u.test(text[start - 1] ?? '')) {
-      continue
+
+    this.recordUsage(token, start, source)
+
+    return true
+  }
+  private canAssign(namespace?: string) {
+    return (
+      !isNonEmptyString(namespace) &&
+      this.expressionDepth === 0 &&
+      !this.pending
+    )
+  }
+  private recordUsage(token: RegExpExecArray, start: number, source: string) {
+    const { name, namespace } = token.groups ?? {}
+
+    if (
+      !isNonEmptyString(name) ||
+      /[-\w$.]/u.test(this.text[start - 1] ?? '')
+    ) {
+      return
     }
-    const namespace = token.groups?.namespace
+
     const end = start + source.length
-    const colon = text.slice(end).match(/^\s*:\s*/u)
-    if (colon && !namespace && expressionDepth === 0 && !pending) {
-      pending = { name, start, valueStart: end + colon[0].length }
-      continue
+    const colon = this.text.slice(end).match(/^\s*:\s*/u)
+
+    if (colon && this.canAssign(namespace)) {
+      this.pending = { name, start, valueStart: end + colon[0].length }
+
+      return
     }
-    if (colon || currentScope().kind !== 'static') {
-      continue
+
+    if (colon || this.currentScope().kind !== 'static') {
+      return
     }
-    const definition = lookup(namespace ? `${namespace}.${name}` : name)
+
+    const definition = this.lookup(qualifiedName(namespace, name))
+
     if (definition) {
-      usages.push({ name, originRange: { start, end }, definition })
+      this.usages.push({ name, originRange: { start, end }, definition })
     }
   }
-  return { definitions: root.definitions, usages }
+  collect() {
+    for (const token of this.text.matchAll(TOKEN_REGEX)) {
+      if (!this.consume(token)) {
+        return {
+          definitions: new Map<string, RangedVariableDefinition>(),
+          usages: [],
+        }
+      }
+    }
+
+    return {
+      definitions: this.root.definitions,
+      usages: this.usages,
+    }
+  }
+}
+
+function qualifiedName(namespace: string | undefined, name: string): string {
+  return isNonEmptyString(namespace) ? `${namespace}.${name}` : name
+}
+
+function keepDefault(
+  isDefault: boolean,
+  previous: RangedVariableDefinition | undefined,
+) {
+  return isDefault && previous !== undefined && previous.value !== 'null'
 }

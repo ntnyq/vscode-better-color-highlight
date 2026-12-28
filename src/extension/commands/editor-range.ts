@@ -15,6 +15,7 @@ export async function replaceActiveEditorRange(
   replacement: string,
 ): Promise<boolean> {
   const editor = window.activeTextEditor
+
   if (
     !editor ||
     editor.document.uri.toString() !== payload.uri ||

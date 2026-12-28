@@ -1,3 +1,5 @@
+import { isNonEmptyString, isCancelled } from '../../shared/guards'
+import { visitInOrder } from '../../shared/sequential'
 import type { ColorDefinitionTarget } from '../definition/types'
 import type { ColorMatch, StrategyContext } from '../detection'
 import { resolveDirectColor } from './shared/direct-color'
@@ -62,87 +64,7 @@ function collectLessVarUsages(
   text: string,
   filePath: string,
 ): ScopedLessUsage[] {
-  let scope: LessScope = { definitions: new Map() }
-  let scopeDepth = 0
-  let expressionDepth = 0
-  let pending:
-    | {
-        readonly name: string
-        readonly start: number
-        readonly valueStart: number
-      }
-    | undefined
-  const usages: ScopedLessUsage[] = []
-
-  function assign(end: number): void {
-    if (!pending) {
-      return
-    }
-    const { name, start, valueStart } = pending
-    const rawValue = text.slice(valueStart, end)
-    const value = rawValue.trim()
-    const offset = valueStart + rawValue.length - rawValue.trimStart().length
-    scope.definitions.set(name, {
-      name,
-      value,
-      filePath,
-      nameRange: { start, end: start + name.length + 1 },
-      valueRange: { start: offset, end: offset + value.length },
-    })
-    pending = undefined
-  }
-
-  for (const token of text.matchAll(LESS_TOKEN_REGEX)) {
-    const source = token[0]
-    const start = token.index
-    if (
-      source.startsWith('/') ||
-      source.startsWith('"') ||
-      source.startsWith("'")
-    ) {
-      continue
-    }
-    if (source === '(' || source === '[') {
-      expressionDepth++
-      continue
-    }
-    if (source === ')' || source === ']') {
-      expressionDepth = Math.max(0, expressionDepth - 1)
-      continue
-    }
-    if (source === '{' && expressionDepth === 0) {
-      // Bound the parent chain searched for each variable in deeply nested Less.
-      if (++scopeDepth > 256) {
-        return []
-      }
-      pending = undefined
-      scope = { parent: scope, definitions: new Map() }
-      continue
-    }
-    if ((source === ';' || source === '}') && expressionDepth === 0) {
-      assign(start)
-      if (source === '}' && scope.parent) {
-        scope = scope.parent
-        scopeDepth--
-      }
-      continue
-    }
-    const name = token.groups?.name
-    if (!name || /[-\w@]/u.test(text[start - 1] ?? '')) {
-      continue
-    }
-    const end = start + source.length
-    const colon = text.slice(end).match(/^\s*:\s*/u)
-    if (colon) {
-      if (!pending && expressionDepth === 0) {
-        pending = { name, start, valueStart: end + colon[0].length }
-      }
-      continue
-    }
-    usages.push({ name, originRange: { start, end }, scope })
-  }
-  assign(text.length)
-  return usages
+  return new LessBindings(text, filePath).collect()
 }
 
 /**
@@ -155,55 +77,44 @@ function createLessVarResolver(context?: Partial<StrategyContext>) {
     Map<string, ResolvedLessVariable | null>
   >()
   const literalColors = new Map<RangedVariableDefinition, string | null>()
+
   return async (
     usage: ScopedLessUsage,
   ): Promise<ResolvedLessVariable | null> => {
     let cache = resolutions.get(usage.scope)
+
     if (!cache) {
       cache = new Map()
       resolutions.set(usage.scope, cache)
     }
-    const path = new Set<string>()
-    let name: string | undefined = usage.name
-    let resolved: ResolvedLessVariable | null = null
-    while (name !== undefined && !path.has(name)) {
-      if (context?.signal?.isCancellationRequested) {
-        return null
-      }
-      if (cache.has(name)) {
-        resolved = cache.get(name) ?? null
-        break
-      }
-      path.add(name)
-      let scope: LessScope | undefined = usage.scope
-      while (scope && !scope.definitions.has(name)) {
-        scope = scope.parent
-      }
-      const definition: RangedVariableDefinition | undefined =
-        scope?.definitions.get(name)
-      if (!definition) {
-        break
-      }
-      const value: string = definition.value
-        .replaceAll(/!important\b/gu, '')
-        .trim()
-      const alias: string | undefined =
-        value.match(/^@(?<name>[-\w]+)$/u)?.groups?.name
-      if (alias) {
-        name = alias
-        continue
-      }
-      if (!literalColors.has(definition)) {
-        literalColors.set(definition, await resolveDirectColor(value, context))
-      }
-      const color = literalColors.get(definition)
-      resolved = color ? { color, definition } : null
-      break
+
+    const chain = followLessAlias(usage, cache, context)
+
+    if (!chain) {
+      return null
     }
+
+    const { literal, literalValue, path } = chain
+    let { resolved } = chain
+
+    if (literal) {
+      if (!literalColors.has(literal)) {
+        literalColors.set(
+          literal,
+          await resolveDirectColor(literalValue, context),
+        )
+      }
+
+      const color = literalColors.get(literal)
+
+      resolved = isNonEmptyString(color) ? { color, definition: literal } : null
+    }
+
     for (const visited of path) {
       cache.set(visited, resolved)
     }
-    return context?.signal?.isCancellationRequested ? null : resolved
+
+    return isCancelled(context?.signal) ? null : resolved
   }
 }
 
@@ -223,10 +134,13 @@ export async function resolveLessVarDefinition(
   const usage = collectLessVarUsages(text, context?.filePath ?? '').find(
     item => offset >= item.originRange.start && offset < item.originRange.end,
   )
+
   if (!usage) {
     return null
   }
+
   const resolved = await createLessVarResolver(context)(usage)
+
   return resolved ? toColorDefinitionTarget(usage, resolved.definition) : null
 }
 
@@ -244,14 +158,220 @@ export async function findLessVars(
   const usages = collectLessVarUsages(text, context?.filePath ?? '')
   const resolve = createLessVarResolver(context)
   const matches: ColorMatch[] = []
-  for (const usage of usages) {
+
+  const usageResult = await visitInOrder(usages, async usage => {
     const resolved = await resolve(usage)
-    if (context?.signal?.isCancellationRequested) {
+
+    if (isCancelled(context?.signal)) {
       return []
     }
+
     if (resolved) {
       matches.push({ ...usage.originRange, color: resolved.color })
     }
+
+    return undefined
+  })
+
+  if (usageResult !== undefined) {
+    return usageResult
   }
+
   return matches
+}
+
+class LessBindings {
+  private readonly text: string
+  private readonly filePath: string
+  private scope: LessScope = { definitions: new Map() }
+  private scopeDepth = 0
+  private expressionDepth = 0
+  private pending:
+    | {
+        readonly name: string
+        readonly start: number
+        readonly valueStart: number
+      }
+    | undefined
+  private readonly usages: ScopedLessUsage[] = []
+
+  constructor(text: string, filePath: string) {
+    this.text = text
+    this.filePath = filePath
+  }
+  private assign(end: number) {
+    if (!this.pending) {
+      return
+    }
+
+    const { name, start, valueStart } = this.pending
+    const rawValue = this.text.slice(valueStart, end)
+    const value = rawValue.trim()
+    const offset = valueStart + rawValue.length - rawValue.trimStart().length
+
+    this.scope.definitions.set(name, {
+      name,
+      value,
+      filePath: this.filePath,
+      nameRange: { start, end: start + name.length + 1 },
+      valueRange: { start: offset, end: offset + value.length },
+    })
+    this.pending = undefined
+  }
+
+  private isTrivia(source: string) {
+    if (
+      source.startsWith('/') ||
+      source.startsWith('"') ||
+      source.startsWith("'")
+    ) {
+      return true
+    }
+
+    if (source === '(' || source === '[') {
+      this.expressionDepth++
+
+      return true
+    }
+
+    if (source === ')' || source === ']') {
+      this.expressionDepth = Math.max(0, this.expressionDepth - 1)
+
+      return true
+    }
+
+    return false
+  }
+  private consume(token: RegExpExecArray) {
+    const source = token[0]
+    const start = token.index
+
+    if (this.isTrivia(source)) {
+      return true
+    }
+
+    if (source === '{' && this.expressionDepth === 0) {
+      // Bound the parent chain searched for each variable in deeply nested Less.
+      if (++this.scopeDepth > 256) {
+        return false
+      }
+
+      this.pending = undefined
+      this.scope = { parent: this.scope, definitions: new Map() }
+
+      return true
+    }
+
+    if ((source === ';' || source === '}') && this.expressionDepth === 0) {
+      this.assign(start)
+
+      if (source === '}' && this.scope.parent) {
+        this.scope = this.scope.parent
+        this.scopeDepth--
+      }
+
+      return true
+    }
+
+    this.recordUsage(token, start, source)
+
+    return true
+  }
+  private recordUsage(token: RegExpExecArray, start: number, source: string) {
+    const name = token.groups?.name
+
+    if (!isNonEmptyString(name) || /[-\w@]/u.test(this.text[start - 1] ?? '')) {
+      return
+    }
+
+    const end = start + source.length
+    const colon = this.text.slice(end).match(/^\s*:\s*/u)
+
+    if (colon) {
+      if (!this.pending && this.expressionDepth === 0) {
+        this.pending = { name, start, valueStart: end + colon[0].length }
+      }
+
+      return
+    }
+
+    this.usages.push({ name, originRange: { start, end }, scope: this.scope })
+  }
+  collect() {
+    for (const token of this.text.matchAll(LESS_TOKEN_REGEX)) {
+      if (!this.consume(token)) {
+        return []
+      }
+    }
+
+    this.assign(this.text.length)
+
+    return this.usages
+  }
+}
+
+function findLessDefinition(usage: ScopedLessUsage, name: string) {
+  let scope: LessScope | undefined = usage.scope
+
+  while (scope && !scope.definitions.has(name)) {
+    scope = scope.parent
+  }
+
+  const definition: RangedVariableDefinition | undefined =
+    scope?.definitions.get(name)
+
+  return definition
+}
+
+function followLessAlias(
+  usage: ScopedLessUsage,
+  cache: Map<string, ResolvedLessVariable | null>,
+  context?: Partial<StrategyContext>,
+) {
+  const path = new Set<string>()
+  let name: string | undefined = usage.name
+  let resolved: ResolvedLessVariable | null = null
+
+  let literal: RangedVariableDefinition | undefined
+  let literalValue = ''
+
+  while (!path.has(name)) {
+    if (isCancelled(context?.signal)) {
+      return null
+    }
+
+    if (cache.has(name)) {
+      resolved = cache.get(name) ?? null
+      break
+    }
+
+    path.add(name)
+    const definition = findLessDefinition(usage, name)
+
+    if (!definition) {
+      break
+    }
+
+    const value: string = definition.value
+      .replaceAll(/!important\b/gu, '')
+      .trim()
+    const alias: string | undefined =
+      value.match(/^@(?<name>[-\w]+)$/u)?.groups?.name
+
+    if (isNonEmptyString(alias)) {
+      name = alias
+      continue
+    }
+
+    literal = definition
+    literalValue = value
+    break
+  }
+
+  return {
+    literal,
+    literalValue,
+    path,
+    resolved,
+  }
 }

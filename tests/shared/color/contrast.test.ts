@@ -6,7 +6,7 @@ import {
   getContrastColor,
 } from '../../../src/shared/color'
 
-describe(relativeLuminance, () => {
+describe('relativeLuminance', () => {
   it('returns ~1.0 for white', () => {
     expect(relativeLuminance(255, 255, 255)).toBeCloseTo(1, 2)
   })
@@ -17,6 +17,7 @@ describe(relativeLuminance, () => {
 
   it('returns a value between 0 and 1 for gray', () => {
     const l = relativeLuminance(128, 128, 128)
+
     expect(l).toBeGreaterThan(0)
     expect(l).toBeLessThan(1)
   })
@@ -36,7 +37,7 @@ describe(relativeLuminance, () => {
   })
 })
 
-describe(compositeRgba, () => {
+describe('compositeRgba', () => {
   it('composites clamped foreground channels over an opaque background', () => {
     expect(
       compositeRgba(
@@ -47,7 +48,7 @@ describe(compositeRgba, () => {
   })
 })
 
-describe(contrastRatio, () => {
+describe('contrastRatio', () => {
   it('returns 1 for identical luminance', () => {
     expect(contrastRatio(0.5, 0.5)).toBe(1)
   })
@@ -57,7 +58,7 @@ describe(contrastRatio, () => {
   })
 })
 
-describe(getContrastColor, () => {
+describe('getContrastColor', () => {
   it('returns white for black background', () => {
     expect(getContrastColor(0, 0, 0)).toBe('#FFFFFF')
   })

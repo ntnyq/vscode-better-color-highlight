@@ -25,6 +25,7 @@ describe('source color presentation', () => {
 
   it('validates Unity command metadata and requires C# constructor syntax', () => {
     const sourceText = 'new UnityEngine.Color(1f, 0f, 0f)'
+
     expect(isColorSourceKind('unity-color')).toBe(true)
     expect(isArgbSourceKind('unity-color')).toBe(false)
     expect(resolveColorSourceKind({ languageId: 'csharp', sourceText })).toBe(

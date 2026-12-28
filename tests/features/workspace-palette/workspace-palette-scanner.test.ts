@@ -1,3 +1,4 @@
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 import type {
@@ -9,7 +10,6 @@ import type {
   WorkspacePaletteProgress,
 } from '../../../src/features/workspace-palette/scanner'
 import type { NestedScopedConfigs } from '../../../src/meta'
-import type * as LoggerModule from '../../../src/shared/logger'
 
 interface TestUri {
   readonly fsPath: string
@@ -37,22 +37,14 @@ const uriMock = {
   parse: (value: string) => uri(value),
 }
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      FileType: { Directory: 2, File: 1 },
-      Uri: uriMock,
-      workspace: workspaceMock,
-    }) as unknown as Partial<typeof Vscode>,
-)
-vi.mock(
-  import('../../../src/shared/logger'),
-  () =>
-    ({
-      logger: { error: vi.fn<(message: unknown) => void>() },
-    }) as unknown as typeof LoggerModule,
-)
+vi.mock('vscode', () => ({
+  FileType: { Directory: 2, File: 1 },
+  Uri: uriMock,
+  workspace: workspaceMock,
+}))
+vi.mock('../../../src/shared/logger', () => ({
+  logger: { error: vi.fn<(message: unknown) => void>() },
+}))
 
 const defaultExclude =
   '{**/.git/**,**/node_modules/**,**/dist/**,**/build/**,**/coverage/**}'
@@ -95,6 +87,7 @@ const testConfig = {
  */
 function uri(value: string): TestUri {
   const scheme = value.slice(0, value.indexOf(':'))
+
   return {
     fsPath: scheme === 'file' ? new URL(value).pathname : value,
     scheme,
@@ -111,19 +104,21 @@ function document(
   text = '#ff0000',
   languageId = 'css',
 ): Vscode.TextDocument {
-  return {
+  return fromPartial<Vscode.TextDocument>({
     getText: () => text,
     isDirty: false,
     languageId,
     uri: value,
-  } as unknown as Vscode.TextDocument
+  })
 }
 
 /**
  * Create a cancellation token fixture that remains active.
  */
 function activeToken(): Vscode.CancellationToken {
-  return { isCancellationRequested: false } as Vscode.CancellationToken
+  return fromPartial<Vscode.CancellationToken>({
+    isCancellationRequested: false,
+  })
 }
 
 /**
@@ -133,6 +128,7 @@ function activeToken(): Vscode.CancellationToken {
 async function scan(overrides: Partial<ScanWorkspacePaletteOptions> = {}) {
   const { scanWorkspacePalette } =
     await import('../../../src/features/workspace-palette/scanner')
+
   return await scanWorkspacePalette({
     cancellationToken: activeToken(),
     config: testConfig,
@@ -159,6 +155,7 @@ describe('workspace palette scanner', () => {
     const values = Array.from({ length: 257 }, (_, index) =>
       uri(`memfs:///colors/${String(256 - index).padStart(3, '0')}.css`),
     )
+
     findFiles.mockResolvedValue(values)
 
     const result = await scan()
@@ -185,6 +182,7 @@ describe('workspace palette scanner', () => {
     const values = Array.from({ length: 252 }, (_, index) =>
       uri(`memfs:///colors/m${String(index).padStart(3, '0')}.css`),
     )
+
     values.push(
       uri('memfs:///colors/z.css'),
       uri('memfs:///colors/_.css'),
@@ -199,6 +197,7 @@ describe('workspace palette scanner', () => {
     const opened = openTextDocument.mock.calls.map(([value]) =>
       value.toString(),
     )
+
     expect(opened).toContain('memfs:///colors/_.css')
     expect(opened).toContain('memfs:///colors/z.css')
     expect(opened).not.toContain('memfs:///colors/É.css')
@@ -217,6 +216,7 @@ describe('workspace palette scanner', () => {
       scssLoadPaths: ['initial-scss'],
       tailwindStylesheetPaths: ['initial-tailwind.css'],
     }
+
     findFiles.mockImplementation(() => {
       mutableConfig.cssVariablePaths.push('mutated.css')
       mutableConfig.ansiPalette.red = '#aa0000'
@@ -224,11 +224,13 @@ describe('workspace palette scanner', () => {
       mutableConfig.scssLoadPaths.push('mutated-scss')
       mutableConfig.tailwindStylesheetPaths.push('mutated-tailwind.css')
       mutableConfig.namedColorMatchMode = 'never'
+
       return Promise.resolve(values)
     })
     const contexts: StrategyContext[] = []
     const detector = vi.fn<ColorDetector>((_text, context) => {
       contexts.push(context!)
+
       return []
     })
     const registry = await import('../../../src/engine/detection/registry')
@@ -262,14 +264,10 @@ describe('workspace palette scanner', () => {
     const values = Array.from({ length: 11 }, (_, index) =>
       uri(`memfs:///dense-${index}.css`),
     )
+
     findFiles.mockResolvedValue(values)
-    const detector = vi.fn<ColorDetector>(() =>
-      Array.from({ length: 2500 }, (_, index) => ({
-        color: 'rgb(255, 0, 0)',
-        end: index * 2 + 1,
-        start: index * 2,
-      })),
-    )
+    const detector = vi.fn<ColorDetector>(denseMatches)
+
     openTextDocument.mockImplementation(value =>
       Promise.resolve(document(value, 'x'.repeat(5000))),
     )
@@ -307,27 +305,14 @@ describe('workspace palette scanner', () => {
       uri('memfs:///excluded.css'),
       uri('memfs:///included.css'),
     ]
+
     findFiles.mockResolvedValue(values)
     stat.mockImplementation((value: TestUri) =>
       Promise.resolve({
-        size: value.value.includes('disk-large') ? 524_289 : 7,
+        size: fixtureSize(value),
       }),
     )
-    openTextDocument.mockImplementation((value: TestUri) => {
-      if (value.value.includes('utf8-large')) {
-        return Promise.resolve(document(value, 'é'.repeat(262_145)))
-      }
-      if (value.value.includes('char-large')) {
-        return Promise.resolve(document(value, 'x'.repeat(11)))
-      }
-      if (value.value.includes('binary')) {
-        return Promise.resolve(document(value, `abc\0${'#f00'.repeat(3000)}`))
-      }
-      if (value.value.includes('excluded')) {
-        return Promise.resolve(document(value, '#f00', 'plaintext'))
-      }
-      return Promise.resolve(document(value))
-    })
+    openTextDocument.mockImplementation(readSizedDocument)
 
     const result = await scan({
       config: { ...testConfig, languages: ['css'], maxFileSize: 10 },
@@ -349,19 +334,14 @@ describe('workspace palette scanner', () => {
     const diskOver = uri('memfs:///disk-over.css')
     const textExact = uri('memfs:///text-exact.css')
     const textOver = uri('memfs:///text-over.css')
+
     findFiles.mockResolvedValue([diskExact, diskOver, textExact, textOver])
     stat.mockImplementation((value: TestUri) =>
-      Promise.resolve({ size: value === diskOver ? 524_289 : 524_288 }),
+      Promise.resolve({ size: boundarySize(value, diskOver) }),
     )
-    openTextDocument.mockImplementation((value: TestUri) => {
-      if (value === textExact) {
-        return Promise.resolve(document(value, 'é'.repeat(262_144)))
-      }
-      if (value === textOver) {
-        return Promise.resolve(document(value, `${'é'.repeat(262_144)}x`))
-      }
-      return Promise.resolve(document(value))
-    })
+    openTextDocument.mockImplementation(value =>
+      readBoundaryDocument(value, textExact, textOver),
+    )
     const registry = await import('../../../src/engine/detection/registry')
     const strategies = vi.spyOn(registry, 'getStrategies').mockReturnValue([])
 
@@ -378,17 +358,10 @@ describe('workspace palette scanner', () => {
       uri('memfs:///stat-fails.css'),
       uri('memfs:///works.css'),
     ]
+
     findFiles.mockResolvedValue(values)
-    stat.mockImplementation((value: TestUri) =>
-      value.value.includes('stat-fails')
-        ? Promise.reject(new Error('unreadable'))
-        : Promise.resolve({ size: 7 }),
-    )
-    openTextDocument.mockImplementation((value: TestUri) =>
-      value.value.includes('open-fails')
-        ? Promise.reject(new Error('cannot open'))
-        : Promise.resolve(document(value)),
-    )
+    stat.mockImplementation((value: TestUri) => statFixture(value))
+    openTextDocument.mockImplementation((value: TestUri) => openFixture(value))
     const registry = await import('../../../src/engine/detection/registry')
     const failingDetector = vi.fn<ColorDetector>(() => {
       throw new Error('bad detector')
@@ -412,6 +385,7 @@ describe('workspace palette scanner', () => {
     const queried = uri('git:/repo/colors.css')
     const unqueried = document(uri('untitled:Untitled-1'), '#00ff00')
     const unsaved = document(queried, '#0000ff')
+
     workspaceMock.textDocuments = [unsaved, unqueried]
     findFiles.mockResolvedValue([queried])
     openTextDocument.mockResolvedValue(unsaved)
@@ -430,10 +404,12 @@ describe('workspace palette scanner', () => {
 
   it('scans direct colors while untrusted and shares one exact 512-read budget', async () => {
     const values = [uri('memfs:///a.css'), uri('memfs:///b.css')]
+
     findFiles.mockResolvedValue(values)
     const contexts: StrategyContext[] = []
     const detector = vi.fn<ColorDetector>((_text, context) => {
       contexts.push(context!)
+
       return [{ color: 'rgb(255, 0, 0)', end: 7, start: 0 }]
     })
     const registry = await import('../../../src/engine/detection/registry')
@@ -451,7 +427,8 @@ describe('workspace palette scanner', () => {
     expect(contexts[0]?.workspaceReadBudget).toBe(
       contexts[1]?.workspaceReadBudget,
     )
-    const budget = contexts[0]!.workspaceReadBudget!
+    const budget = contexts[0].workspaceReadBudget!
+
     expect(
       Array.from({ length: 512 }, (_, index) =>
         budget.tryClaim(`memfs:///dependency/${index}.css`),
@@ -467,27 +444,18 @@ describe('workspace palette scanner', () => {
     const dependencyUri = uri('memfs:///tokens.css')
     const entryText = '.example { color: #ff0000; background: var(--brand); }'
     const dependencyText = ':root { --brand: #336699; }'
+
     findFiles.mockResolvedValue([entryUri])
     openTextDocument.mockResolvedValue(document(entryUri, entryText))
-    stat.mockImplementation(value => {
-      if (value.toString() === entryUri.toString()) {
-        return Promise.resolve({ mtime: 1, size: entryText.length, type: 1 })
-      }
-      if (value.toString() === dependencyUri.toString()) {
-        return Promise.resolve({
-          mtime: 1,
-          size: dependencyText.length,
-          type: 1,
-        })
-      }
-      return Promise.reject(new Error(`Unexpected stat: ${value.toString()}`))
-    })
-    readFile.mockImplementation(value => {
-      if (value.toString() === dependencyUri.toString()) {
-        return Promise.resolve(new TextEncoder().encode(dependencyText))
-      }
-      return Promise.reject(new Error(`Unexpected read: ${value.toString()}`))
-    })
+    stat.mockImplementation(value =>
+      statDependency(value, entryUri, dependencyUri, {
+        entryText,
+        dependencyText,
+      }),
+    )
+    readFile.mockImplementation(value =>
+      readDependency(value, dependencyUri, dependencyText),
+    )
     const config = {
       ...testConfig,
       cssVariablePaths: ['tokens.css'],
@@ -586,39 +554,36 @@ describe('workspace palette scanner', () => {
     async (boundary, [findCount, statCount, openCount, detectorCount]) => {
       let cancelled = boundary === 'before findFiles'
       const value = uri('memfs:///colors.css')
+
       findFiles.mockImplementation(() => {
-        if (boundary === 'after findFiles') {
-          cancelled = true
-        }
+        cancelled ||= boundary === 'after findFiles'
+
         return Promise.resolve([value])
       })
       stat.mockImplementation(() => {
-        if (boundary === 'after stat') {
-          cancelled = true
-        }
+        cancelled ||= boundary === 'after stat'
+
         return Promise.resolve({ size: 7 })
       })
       openTextDocument.mockImplementation(() => {
-        if (boundary === 'after openTextDocument') {
-          cancelled = true
-        }
+        cancelled ||= boundary === 'after openTextDocument'
+
         return Promise.resolve(document(value))
       })
       const detector = vi.fn<ColorDetector>(() => {
-        if (boundary === 'after detectors') {
-          cancelled = true
-        }
+        cancelled ||= boundary === 'after detectors'
+
         return Promise.resolve([])
       })
       const registry = await import('../../../src/engine/detection/registry')
       const strategies = vi
         .spyOn(registry, 'getStrategies')
         .mockReturnValue([detector])
-      const cancellationToken = {
+      const cancellationToken = fromPartial<Vscode.CancellationToken>({
         get isCancellationRequested() {
           return cancelled
         },
-      } as Vscode.CancellationToken
+      })
 
       await expect(scan({ cancellationToken })).resolves.toBeNull()
       expect(findFiles).toHaveBeenCalledTimes(findCount)
@@ -629,3 +594,102 @@ describe('workspace palette scanner', () => {
     },
   )
 })
+
+function openFixture(value: TestUri): Promise<Vscode.TextDocument> {
+  return value.value.includes('open-fails')
+    ? Promise.reject(new Error('cannot open'))
+    : Promise.resolve(document(value))
+}
+
+function statFixture(
+  value: TestUri,
+): Promise<{ mtime?: number; size: number; type?: number }> {
+  return value.value.includes('stat-fails')
+    ? Promise.reject(new Error('unreadable'))
+    : Promise.resolve({ size: 7 })
+}
+
+function boundarySize(value: TestUri, diskOver: TestUri): number {
+  return value === diskOver ? 524289 : 524288
+}
+
+function fixtureSize(value: TestUri): number {
+  return value.value.includes('disk-large') ? 524289 : 7
+}
+
+function readSizedDocument(value: TestUri) {
+  if (value.value.includes('utf8-large')) {
+    return Promise.resolve(document(value, 'é'.repeat(262_145)))
+  }
+
+  if (value.value.includes('char-large')) {
+    return Promise.resolve(document(value, 'x'.repeat(11)))
+  }
+
+  if (value.value.includes('binary')) {
+    return Promise.resolve(document(value, `abc\0${'#f00'.repeat(3000)}`))
+  }
+
+  if (value.value.includes('excluded')) {
+    return Promise.resolve(document(value, '#f00', 'plaintext'))
+  }
+
+  return Promise.resolve(document(value))
+}
+
+function readBoundaryDocument(
+  value: TestUri,
+  textExact: TestUri,
+  textOver: TestUri,
+) {
+  if (value === textExact) {
+    return Promise.resolve(document(value, 'é'.repeat(262_144)))
+  }
+
+  if (value === textOver) {
+    return Promise.resolve(document(value, `${'é'.repeat(262_144)}x`))
+  }
+
+  return Promise.resolve(document(value))
+}
+
+function statDependency(
+  value: TestUri,
+  entryUri: TestUri,
+  dependencyUri: TestUri,
+  { entryText, dependencyText }: { entryText: string; dependencyText: string },
+) {
+  if (value.toString() === entryUri.toString()) {
+    return Promise.resolve({ mtime: 1, size: entryText.length, type: 1 })
+  }
+
+  if (value.toString() === dependencyUri.toString()) {
+    return Promise.resolve({
+      mtime: 1,
+      size: dependencyText.length,
+      type: 1,
+    })
+  }
+
+  return Promise.reject(new Error(`Unexpected stat: ${value.toString()}`))
+}
+
+function readDependency(
+  value: TestUri,
+  dependencyUri: TestUri,
+  dependencyText: string,
+) {
+  if (value.toString() === dependencyUri.toString()) {
+    return Promise.resolve(new TextEncoder().encode(dependencyText))
+  }
+
+  return Promise.reject(new Error(`Unexpected read: ${value.toString()}`))
+}
+
+function denseMatches() {
+  return Array.from({ length: 2500 }, (_, index) => ({
+    color: 'rgb(255, 0, 0)',
+    end: index * 2 + 1,
+    start: index * 2,
+  }))
+}

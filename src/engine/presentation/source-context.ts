@@ -1,3 +1,5 @@
+import { isNonEmptyString } from '../../shared/guards'
+
 /**
  * Resource XML paths where HEX alpha precedes RGB, including qualifiers.
  */
@@ -17,6 +19,7 @@ export function isAndroidResourceXml(
 ): boolean {
   return (
     languageId === 'xml' &&
-    Boolean(filePath && ANDROID_RESOURCE_PATH_REGEX.test(filePath))
+    isNonEmptyString(filePath) &&
+    ANDROID_RESOURCE_PATH_REGEX.test(filePath)
   )
 }

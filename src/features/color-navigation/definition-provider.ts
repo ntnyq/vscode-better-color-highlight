@@ -5,10 +5,14 @@ import type {
   Position,
   TextDocument,
 } from 'vscode'
-import type { ColorSourceRange } from '../../engine/definition/types'
+import type {
+  ColorDefinitionTarget,
+  ColorSourceRange,
+} from '../../engine/definition/types'
 import type { StrategyContext } from '../../engine/detection'
 import { shouldProcessLanguage } from '../../engine/detection/registry'
 import { config } from '../../extension/config'
+import { isCancelled } from '../../shared/guards'
 import { logger } from '../../shared/logger'
 import { resolveColorDefinition } from './resolve-color-definition'
 
@@ -31,19 +35,19 @@ export async function provideColorDefinition(
   position: Position,
   cancellationToken: CancellationToken,
 ): Promise<LocationLink[] | undefined> {
-  if (
-    !config.enable ||
-    !config.enableColorNavigation ||
-    cancellationToken.isCancellationRequested ||
-    !shouldProcessLanguage(document.languageId, config.languages)
-  ) {
-    return
+  if (skipDocument(cancellationToken, document)) {
+    return undefined
   }
 
   const text = document.getText()
   const version = document.version
-  if (config.maxFileSize > 0 && text.length > config.maxFileSize) {
-    return
+  const stale = () =>
+    isCancelled(cancellationToken) ||
+    document.isClosed ||
+    document.version !== version
+
+  if (exceedsFileLimit(text)) {
+    return undefined
   }
 
   try {
@@ -52,48 +56,67 @@ export async function provideColorDefinition(
       document.offsetAt(position),
       createStrategyContext(document, cancellationToken),
     )
-    if (
-      !target ||
-      cancellationToken.isCancellationRequested ||
-      document.isClosed ||
-      document.version !== version
-    ) {
-      return
+
+    if (!target || stale()) {
+      return undefined
     }
 
     const targetUri = toUri(target.targetFilePath)
-    const targetDocument =
-      targetUri.toString() === document.uri.toString()
-        ? document
-        : await workspace.openTextDocument(targetUri)
-    if (
-      cancellationToken.isCancellationRequested ||
-      document.isClosed ||
-      document.version !== version ||
-      targetDocument.isClosed
-    ) {
-      return
+    const targetDocument = await openTarget(targetUri, document)
+
+    if (stale() || targetDocument.isClosed) {
+      return undefined
     }
 
     const toTargetRange = getTargetRangeConverter(
       targetDocument,
       target.targetText,
     )
+
     if (!toTargetRange) {
-      return
+      return undefined
     }
 
-    return [
-      {
-        originSelectionRange: toRange(document, target.originRange),
-        targetUri,
-        targetRange: toTargetRange(target.targetRange),
-        targetSelectionRange: toTargetRange(target.targetSelectionRange),
-      },
-    ]
+    return createLocationLinks(document, target, targetUri, toTargetRange)
   } catch (error) {
-    logger.error(`Color definition provider failed: ${error}`)
+    logger.error(
+      `Color definition provider failed: ${error instanceof Error ? error.toString() : String(error)}`,
+    )
   }
+
+  return undefined
+}
+
+function exceedsFileLimit(text: string) {
+  return config.maxFileSize > 0 && text.length > config.maxFileSize
+}
+
+function skipDocument(
+  cancellationToken: CancellationToken,
+  document: TextDocument,
+) {
+  return (
+    !config.enable ||
+    !config.enableColorNavigation ||
+    isCancelled(cancellationToken) ||
+    !shouldProcessLanguage(document.languageId, config.languages)
+  )
+}
+
+function createLocationLinks(
+  document: TextDocument,
+  target: ColorDefinitionTarget,
+  targetUri: Uri,
+  toTargetRange: (range: ColorSourceRange) => Range,
+): LocationLink[] {
+  return [
+    {
+      originSelectionRange: toRange(document, target.originRange),
+      targetUri,
+      targetRange: toTargetRange(target.targetRange),
+      targetSelectionRange: toTargetRange(target.targetSelectionRange),
+    },
+  ]
 }
 
 /**
@@ -104,17 +127,20 @@ function getTargetRangeConverter(
   sourceText: string | undefined,
 ): ((range: ColorSourceRange) => Range) | undefined {
   const currentText = sourceText === undefined ? undefined : document.getText()
+
   if (sourceText === undefined || currentText === sourceText) {
     return range => toRange(document, range)
   }
 
   const eol = document.eol === EndOfLine.CRLF ? '\r\n' : '\n'
+
   if (sourceText.replaceAll(LINE_ENDING_REGEX, eol) !== currentText) {
-    return
+    return undefined
   }
 
   const toDocumentOffset = (offset: number) =>
     sourceText.slice(0, offset).replaceAll(LINE_ENDING_REGEX, eol).length
+
   return range =>
     toRange(document, {
       start: toDocumentOffset(range.start),
@@ -165,4 +191,10 @@ function toUri(value: string): Uri {
   return !/^[a-z]:[/\\]/iu.test(value) && /^[a-z][\d+.a-z-]*:/iu.test(value)
     ? Uri.parse(value)
     : Uri.file(value)
+}
+
+async function openTarget(targetUri: Uri, document: TextDocument) {
+  return targetUri.toString() === document.uri.toString()
+    ? document
+    : workspace.openTextDocument(targetUri)
 }

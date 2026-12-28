@@ -1,4 +1,5 @@
 import { rgbString } from '../../../shared/color'
+import { isNonEmptyString } from '../../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../../detection'
 import { resolveAnsiSgrColor } from './parser'
 
@@ -25,21 +26,25 @@ export function findAnsiSgrColors(
 
   for (const match of text.matchAll(ANSI_SGR_REGEX)) {
     const parameters = match.groups?.parameters
-    if (!parameters) {
+
+    if (!isNonEmptyString(parameters)) {
       continue
     }
 
-    const start = match.index ?? 0
+    const start = match.index
+
     if (isEscapedSourceIntroducer(text, start)) {
       continue
     }
 
     const color = resolveAnsiSgrColor(parameters, context?.ansiPalette)
+
     if (!color) {
       continue
     }
 
     const [red, green, blue] = color
+
     matches.push({
       start,
       end: start + match[0].length,
@@ -60,8 +65,10 @@ function isEscapedSourceIntroducer(text: string, start: number): boolean {
   }
 
   let backslashCount = 1
+
   for (let index = start - 1; index >= 0 && text[index] === '\\'; index--) {
     backslashCount++
   }
+
   return backslashCount % 2 === 0
 }

@@ -1,3 +1,5 @@
+import { isNonEmptyString, isCancelled } from '../../../shared/guards'
+import { visitInOrder } from '../../../shared/sequential'
 import {
   extnameWorkspacePath,
   getWorkspacePathIdentity,
@@ -6,6 +8,7 @@ import {
   resolveWorkspacePath,
   statWorkspaceFile,
 } from '../../../shared/workspace/file-system'
+import { exceedsReadBudget } from '../../../shared/workspace/read-budget'
 import type { WorkspaceReadBudget } from '../../../shared/workspace/read-budget'
 import { createWorkspaceReadBudget } from '../../../shared/workspace/read-budget'
 import type {
@@ -146,27 +149,38 @@ export async function resolveDesignTokenColors(
       )
     },
   }
-  if (options.signal?.isCancellationRequested) {
+
+  if (isCancelled(options.signal)) {
     return []
   }
+
   const resolution = { ...options, workspaceReadBudget }
   const matches: ColorMatch[] = []
-  for (const token of document.tokens) {
-    const resolved = await resolveExternalDesignToken(
-      token,
-      source,
-      new Set(),
-      0,
-      resolution,
-    )
-    if (options.signal?.isCancellationRequested) {
+
+  const tokenResult = await visitInOrder(document.tokens, async token => {
+    const resolved = await resolveExternalDesignToken(token, source, {
+      resolving: new Set(),
+      depth: 0,
+      options: resolution,
+    })
+
+    if (isCancelled(options.signal)) {
       return []
     }
+
     const match = toDesignTokenMatch(token, resolved)
+
     if (match) {
       matches.push(match)
     }
+
+    return undefined
+  })
+
+  if (tokenResult !== undefined) {
+    return tokenResult
   }
+
   return matches
 }
 
@@ -184,75 +198,129 @@ export async function resolveDesignTokenColors(
 export async function resolveExternalDesignToken(
   token: DesignTokenEntry,
   source: DesignTokenSource,
-  resolving: ReadonlySet<string>,
-  depth: number,
-  options: DesignTokenResolutionOptions = {},
+  {
+    resolving,
+    depth,
+    options = {},
+  }: {
+    resolving: ReadonlySet<string>
+    depth: number
+    options?: DesignTokenResolutionOptions
+  },
 ): Promise<ResolvedDesignToken | null> {
-  const { locateReference, signal, workspaceReadBudget } = options
-  if (signal?.isCancellationRequested) {
+  const { locateReference, signal } = options
+
+  if (isCancelled(signal)) {
     return null
   }
+
   const tokenKey = createDesignTokenCycleKey(source.filePath, token.path)
-  if (depth > MAX_DESIGN_TOKEN_REFERENCE_DEPTH || resolving.has(tokenKey)) {
+
+  if (exceedsReferenceLimit(depth, resolving, tokenKey)) {
     return null
   }
 
   const nextResolving = new Set(resolving)
+
   nextResolving.add(tokenKey)
 
-  if (token.reference) {
-    const target = getReferenceTarget(source, token.reference)
-    if (!target) {
-      return null
-    }
-    const targetSource =
-      target.filePath === source.filePath
-        ? source
-        : await loadDesignTokenDocument(
-            target.filePath,
-            workspaceReadBudget,
-            signal,
-          )
-    if (signal?.isCancellationRequested) {
-      return null
-    }
-    if (!targetSource) {
-      return null
-    }
-
-    return resolveDesignTokenAlias(
-      token,
-      source,
-      await resolveExternalPointer(
-        targetSource,
-        target.pointer,
-        nextResolving,
-        depth + 1,
-        options,
-      ),
-      locateReference,
-    )
+  if (isNonEmptyString(token.reference)) {
+    return resolvePointerAlias(token, source, token.reference, {
+      resolving: nextResolving,
+      depth: depth + 1,
+      options,
+    })
   }
 
   const curlyPath = getDesignTokenCurlyReferencePath(token.value)
+
   if (curlyPath) {
     const target = findDesignToken(source, curlyPath)
+
     return target.status === 'found'
       ? resolveDesignTokenAlias(
           token,
           source,
-          await resolveExternalDesignToken(
-            target.token,
-            source,
-            nextResolving,
-            depth + 1,
+          await resolveExternalDesignToken(target.token, source, {
+            resolving: nextResolving,
+            depth: depth + 1,
             options,
-          ),
+          }),
           locateReference,
         )
       : null
   }
 
+  return resolvedToken(source, token)
+}
+
+async function loadTargetSource(
+  target: ReferenceTarget,
+  source: DesignTokenSource,
+  workspaceReadBudget: WorkspaceReadBudget | undefined,
+  signal: CancellationSignal | undefined,
+) {
+  return target.filePath === source.filePath
+    ? source
+    : await loadDesignTokenDocument(
+        target.filePath,
+        workspaceReadBudget,
+        signal,
+      )
+}
+
+async function resolvePointerAlias(
+  token: DesignTokenEntry,
+  source: DesignTokenSource,
+  reference: string,
+  state: {
+    resolving: ReadonlySet<string>
+    depth: number
+    options: DesignTokenResolutionOptions
+  },
+) {
+  const { locateReference, signal, workspaceReadBudget } = state.options
+  const target = getReferenceTarget(source, reference)
+
+  if (!target) {
+    return null
+  }
+
+  const targetSource = await loadTargetSource(
+    target,
+    source,
+    workspaceReadBudget,
+    signal,
+  )
+
+  if (isCancelled(signal)) {
+    return null
+  }
+
+  if (!targetSource) {
+    return null
+  }
+
+  return resolveDesignTokenAlias(
+    token,
+    source,
+    await resolveExternalPointer(targetSource, target.pointer, state),
+    locateReference,
+  )
+}
+
+function exceedsReferenceLimit(
+  depth: number,
+  resolving: ReadonlySet<string>,
+  tokenKey: string,
+) {
+  return depth > MAX_DESIGN_TOKEN_REFERENCE_DEPTH || resolving.has(tokenKey)
+}
+
+function resolvedToken(
+  source: DesignTokenSource,
+  token: DesignTokenEntry,
+): ResolvedDesignToken | null {
   return {
     kind: 'token',
     source,
@@ -270,18 +338,25 @@ function getReferenceTarget(
   reference: string,
 ): ReferenceTarget | null {
   const hashIndex = reference.indexOf('#')
+
   if (hashIndex === -1) {
     return null
   }
 
   const fileReference = reference.slice(0, hashIndex)
   const pointer = parseDesignTokenPointer(reference.slice(hashIndex))
+
   if (!pointer) {
     return null
   }
+
   if (!fileReference) {
-    return { filePath: source.filePath, pointer }
+    return {
+      filePath: source.filePath,
+      pointer,
+    }
   }
+
   if (isAbsoluteWorkspacePath(fileReference)) {
     return null
   }
@@ -306,55 +381,50 @@ export async function loadDesignTokenDocument(
   workspaceReadBudget?: WorkspaceReadBudget,
   signal?: CancellationSignal,
 ): Promise<DesignTokenSource | null> {
-  if (signal?.isCancellationRequested) {
+  if (isCancelled(signal)) {
     return null
   }
+
   const extension = extnameWorkspacePath(filePath).toLowerCase()
+
   if (!SUPPORTED_EXTENSIONS.has(extension)) {
     return null
   }
-  if (workspaceReadBudget && !workspaceReadBudget.tryClaim(filePath)) {
+
+  if (exceedsReadBudget(workspaceReadBudget, filePath)) {
     return null
   }
 
   try {
     const stat = await statWorkspaceFile(filePath)
-    if (signal?.isCancellationRequested) {
+
+    if (isCancelled(signal)) {
       return null
     }
+
     if (stat.size > MAX_EXTERNAL_FILE_SIZE) {
       return null
     }
 
-    const signature = JSON.stringify([
-      stat.documentSession,
-      stat.documentVersion,
-      stat.mtimeMs,
-      stat.size,
-    ])
+    const signature = documentSignature(stat)
     const cacheKey = getWorkspacePathIdentity(filePath)
     const cached = documentCache.get(cacheKey)
+
     if (cached?.signature === signature) {
       return cached.source
     }
 
-    if (signal?.isCancellationRequested) {
-      return null
-    }
     const text = await readWorkspaceFile(filePath)
-    if (signal?.isCancellationRequested) {
-      return null
-    }
-    const document = parseDesignTokenDocument(text, extension)
-    if (!document) {
+
+    if (isCancelled(signal)) {
       return null
     }
 
-    const source = {
-      ...createDesignTokenSource(document, filePath),
-      sourceText: text,
-    }
-    cacheDesignTokenDocument(cacheKey, { source, signature })
+    const source = cacheParsedSource(text, extension, filePath, {
+      cacheKey,
+      signature,
+    })
+
     return source
   } catch {
     return null
@@ -373,15 +443,15 @@ function parseDesignTokenDocument(text: string, extension: string) {
 /**
  * Cache a token document and evict the oldest entry when the limit is exceeded.
  */
-function cacheDesignTokenDocument(
-  cacheKey: string,
-  cached: CachedDocument,
-): void {
+function cacheDesignTokenDocument(cacheKey: string, cached: CachedDocument) {
   documentCache.set(cacheKey, cached)
+
   if (documentCache.size <= MAX_DOCUMENT_CACHE_SIZE) {
     return
   }
+
   const oldestKey = documentCache.keys().next().value
+
   if (oldestKey !== undefined) {
     documentCache.delete(oldestKey)
   }
@@ -393,30 +463,72 @@ function cacheDesignTokenDocument(
 async function resolveExternalPointer(
   source: DesignTokenSource,
   pointer: readonly string[],
-  resolving: ReadonlySet<string>,
-  depth: number,
-  options: DesignTokenResolutionOptions,
+  {
+    resolving,
+    depth,
+    options,
+  }: {
+    resolving: ReadonlySet<string>
+    depth: number
+    options: DesignTokenResolutionOptions
+  },
 ): Promise<ResolvedDesignToken | null> {
-  if (options.signal?.isCancellationRequested) {
+  if (isCancelled(options.signal)) {
     return null
   }
+
   const tokenPath = getDesignTokenPointerPath(pointer)
+
   if (tokenPath) {
     const target = findDesignToken(source, tokenPath)
+
     if (target.status === 'ambiguous') {
       return null
     }
+
     if (target.status === 'found') {
-      return await resolveExternalDesignToken(
-        target.token,
-        source,
+      return await resolveExternalDesignToken(target.token, source, {
         resolving,
         depth,
         options,
-      )
+      })
     }
   }
 
   const value = resolveDesignTokenPointerValue(source.document.root, pointer)
+
   return value.found ? { kind: 'value', value: value.value } : null
+}
+
+function cacheParsedSource(
+  text: string,
+  extension: string,
+  filePath: string,
+  { cacheKey, signature }: { cacheKey: string; signature: string },
+) {
+  const document = parseDesignTokenDocument(text, extension)
+
+  if (!document) {
+    return null
+  }
+
+  const source = {
+    ...createDesignTokenSource(document, filePath),
+    sourceText: text,
+  }
+
+  cacheDesignTokenDocument(cacheKey, { source, signature })
+
+  return source
+}
+
+function documentSignature(
+  stat: Awaited<ReturnType<typeof statWorkspaceFile>>,
+) {
+  return JSON.stringify([
+    stat.documentSession,
+    stat.documentVersion,
+    stat.mtimeMs,
+    stat.size,
+  ])
 }

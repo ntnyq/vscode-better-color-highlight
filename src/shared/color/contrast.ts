@@ -9,8 +9,10 @@ import type { RgbaColor } from './presentation'
  * 256-entry sRGB to linear lookup table for performance.
  */
 const srgb8ToLinear = new Float64Array(256)
+
 for (let i = 0; i < 256; i++) {
   const c = i / 255
+
   srgb8ToLinear[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
 }
 
@@ -45,13 +47,30 @@ export function compositeRgba(
   const a = source.a + backdrop.a * (1 - source.a)
 
   if (a === 0) {
-    return { r: 0, g: 0, b: 0, a: 0 }
+    return {
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 0,
+    }
   }
 
   return {
-    r: compositeChannel(source.r, backdrop.r, source.a, backdrop.a, a),
-    g: compositeChannel(source.g, backdrop.g, source.a, backdrop.a, a),
-    b: compositeChannel(source.b, backdrop.b, source.a, backdrop.a, a),
+    r: compositeChannel(source.r, backdrop.r, {
+      foregroundAlpha: source.a,
+      backgroundAlpha: backdrop.a,
+      alpha: a,
+    }),
+    g: compositeChannel(source.g, backdrop.g, {
+      foregroundAlpha: source.a,
+      backgroundAlpha: backdrop.a,
+      alpha: a,
+    }),
+    b: compositeChannel(source.b, backdrop.b, {
+      foregroundAlpha: source.a,
+      backgroundAlpha: backdrop.a,
+      alpha: a,
+    }),
     a,
   }
 }
@@ -65,6 +84,7 @@ export function compositeRgba(
 export function contrastRatio(l1: number, l2: number): number {
   const lighter = Math.max(l1, l2)
   const darker = Math.min(l1, l2)
+
   return (0.05 + lighter) / (0.05 + darker)
 }
 
@@ -94,6 +114,7 @@ export function getContrastColor(
   const bgLuminance = relativeLuminance(r, g, b)
   const whiteContrast = contrastRatio(WHITE_LUMINANCE, bgLuminance)
   const blackContrast = contrastRatio(bgLuminance, BLACK_LUMINANCE)
+
   return whiteContrast >= blackContrast ? '#FFFFFF' : '#000000'
 }
 
@@ -102,11 +123,13 @@ export function getContrastColor(
  */
 function channelToLinear(channel: number): number {
   const clamped = clamp(channel, 0, 255)
+
   if (Number.isInteger(clamped)) {
     return srgb8ToLinear[clamped]
   }
 
   const srgb = clamped / 255
+
   return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
 }
 
@@ -116,9 +139,11 @@ function channelToLinear(channel: number): number {
 function compositeChannel(
   foreground: number,
   background: number,
-  foregroundAlpha: number,
-  backgroundAlpha: number,
-  alpha: number,
+  {
+    foregroundAlpha,
+    backgroundAlpha,
+    alpha,
+  }: { foregroundAlpha: number; backgroundAlpha: number; alpha: number },
 ): number {
   return (
     (foreground * foregroundAlpha +

@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../../shared/guards'
 import type {
   ColorDefinitionTarget,
   ColorSourceRange,
@@ -109,28 +110,37 @@ export async function resolveRangedVariableDefinition(
   isColor: (value: string, name: string) => Promise<boolean>,
 ): Promise<RangedVariableDefinition | null> {
   const seen = new Set<string>()
-  let name = initialName
 
-  while (!seen.has(name)) {
+  return followAlias(initialName)
+
+  async function followAlias(
+    name: string,
+  ): Promise<RangedVariableDefinition | null> {
+    if (seen.has(name)) {
+      return null
+    }
+
     seen.add(name)
     const definition = definitions.get(name)
+
     if (!definition) {
       return null
     }
 
     const normalized = definition.value.replaceAll(/!important\b/gu, '').trim()
+
     if (await isColor(normalized, name)) {
       return definition
     }
 
     const alias = getAlias(normalized)
-    if (!alias) {
+
+    if (!isNonEmptyString(alias)) {
       return null
     }
-    name = alias
-  }
 
-  return null
+    return followAlias(alias)
+  }
 }
 
 /**

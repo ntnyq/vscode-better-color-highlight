@@ -469,7 +469,7 @@ const NATIVE_COLOR_FIXTURES: readonly NativeColorFixture[] = [
  * Exercise registered picker and hover providers plus actual document edits
  * in both desktop and Web hosts, restoring settings even when a check fails.
  */
-export async function assertNativeColorEditing(): Promise<void> {
+export async function assertNativeColorEditing() {
   const config = workspace.getConfiguration(CONFIG_SECTION)
   const previousSettings = EDITING_SETTINGS.map(key => ({
     key,
@@ -703,27 +703,37 @@ async function assertReferenceHover(
   expression: string,
   origin: string,
   target: string,
-): Promise<void> {
+) {
   const folder = workspace.workspaceFolders?.[0]
+
   assertCondition(folder, 'Reference hovers require the playground workspace')
   const document = await workspace.openTextDocument(
     Uri.joinPath(folder.uri, file),
   )
   const text = document.getText()
   const offset = text.indexOf(expression)
+
   assertCondition(offset !== -1, `Missing ${expression} in ${file}`)
   const hovers = await commands.executeCommand<Hover[]>(
     'vscode.executeHoverProvider',
     document.uri,
     document.positionAt(offset + 1),
   )
-  for (const hover of hovers ?? []) {
+
+  for (const hover of hovers) {
     for (const content of hover.contents) {
-      const markdown = typeof content === 'string' ? content : content.value
+      const markdown =
+        typeof content === 'string'
+          ? content
+          : 'language' in content
+            ? ''
+            : content.value
       const chain = markdown.split('**Reference chain**')[1]
+
       if (!chain) {
         continue
       }
+
       assertColorPreview(markdown)
       assertCondition(hover.range, 'Expected a reference range')
       assertEqual(
@@ -732,21 +742,25 @@ async function assertReferenceHover(
         'Reference hover range',
       )
       const first = chain.indexOf(origin)
+
       assertCondition(
         first !== -1 && chain.indexOf(target) > first,
         `Unexpected reference chain in ${file}: ${chain}`,
       )
       const name = target.split('.').at(-1)
       const declarationOffset = text.indexOf(`${name}:`)
+
       assertCondition(
         declarationOffset !== -1,
         `Missing declaration of ${target}`,
       )
       const declaration = document.positionAt(declarationOffset)
+
       assertCondition(
         chain.includes(`${file}:${declaration.line + 1}`),
         'Expected definition line',
       )
+
       if (document.uri.scheme === 'file') {
         assertCondition(
           chain.includes(
@@ -755,9 +769,11 @@ async function assertReferenceHover(
           'Expected a link to the definition name',
         )
       }
+
       return
     }
   }
+
   throw new Error(`Missing reference hover for ${expression} in ${file}`)
 }
 
@@ -767,7 +783,7 @@ async function assertReferenceHover(
 async function assertNativeColorFixture(
   sourceFixture: NativeColorFixture,
   endOfLine: EndOfLine,
-): Promise<void> {
+) {
   const newline = endOfLine === EndOfLine.CRLF ? '\r\n' : '\n'
   const normalizeLineEndings = (source: string) =>
     source.replaceAll(/\r?\n/gu, newline)
@@ -784,6 +800,7 @@ async function assertNativeColorFixture(
   }
   const isXml = fixture.languageId === 'xml'
   let declaration = 'val'
+
   if (fixture.languageId === 'swift') {
     declaration = 'let'
   } else if (fixture.languageId === 'java') {
@@ -791,6 +808,7 @@ async function assertNativeColorFixture(
   } else if (fixture.languageId === 'csharp') {
     declaration = 'var'
   }
+
   const prefix = normalizeLineEndings(
     isXml
       ? '<resources>\n  <!-- 前置 🎨 -->\n  <color name="brand">'
@@ -809,6 +827,7 @@ async function assertNativeColorFixture(
         }),
       )
     : await workspace.openTextDocument({ language: fixture.languageId })
+
   await languages.setTextDocumentLanguage(document, fixture.languageId)
   const editor = await window.showTextDocument(document)
 
@@ -837,14 +856,16 @@ async function assertNativeColorFixture(
       original,
       fixture.genericEdits,
     )
-    if (fixture.preservesPickerNoop) {
+
+    if (fixture.preservesPickerNoop === true) {
       const presentations = await commands.executeCommand<ColorPresentation[]>(
         'vscode.executeColorPresentationProvider',
         original.color,
         { uri: document.uri, range: original.range },
       )
+
       assertEqual(
-        presentations?.length,
+        presentations.length,
         1,
         `${fixture.name}: no-op presentation`,
       )
@@ -854,7 +875,11 @@ async function assertNativeColorFixture(
         `${fixture.name}: no-op source precision`,
       )
     }
-    if (fixture.afterSourceAlpha) {
+
+    if (
+      fixture.afterSourceAlpha !== undefined &&
+      fixture.afterSourceAlpha !== ''
+    ) {
       await commands.executeCommand(ALPHA_COMMAND, staleAlphaPayload)
       assertEqual(
         document.getText(),
@@ -872,6 +897,7 @@ async function assertNativeColorFixture(
           0.9,
         ),
       )
+
       assertCondition(
         await editor.edit(builder => {
           builder.replace(adjusted.range, fixture.source)
@@ -879,20 +905,23 @@ async function assertNativeColorFixture(
         `${fixture.name}: restore original expression for picker`,
       )
     }
+
     const pickerColor = fixture.pickerColor ?? new Color(0, 1, 0, 0.5)
     const presentations = await commands.executeCommand<ColorPresentation[]>(
       'vscode.executeColorPresentationProvider',
       pickerColor,
       { uri: document.uri, range: original.range },
     )
+
     assertEqual(
-      presentations?.length,
-      fixture.genericEdits ? 4 : 1,
+      presentations.length,
+      fixture.genericEdits === true ? 4 : 1,
       `${fixture.name}: supported presentations`,
     )
     const presentation = presentations.find(
       item => item.label === fixture.afterPicker,
     )
+
     assertCondition(
       presentation,
       `${fixture.name}: expected picker presentation`,
@@ -911,9 +940,11 @@ async function assertNativeColorFixture(
       `${fixture.name}: no edits outside the color`,
     )
     const edit = new WorkspaceEdit()
+
     edit.set(document.uri, [presentation.textEdit])
     assertCondition(await workspace.applyEdit(edit), fixture.name)
     const afterPicker = prefix + fixture.afterPicker + suffix
+
     assertEqual(document.getText(), afterPicker, fixture.name)
 
     await commands.executeCommand(ALPHA_COMMAND, staleAlphaPayload)
@@ -930,8 +961,10 @@ async function assertNativeColorFixture(
       picked,
       fixture.genericEdits,
     )
+
     await commands.executeCommand(ALPHA_COMMAND, alphaPayload)
     const afterAlpha = prefix + fixture.afterAlpha + suffix
+
     assertEqual(document.getText(), afterAlpha, fixture.name)
     await assertDocumentColor(
       document,
@@ -942,7 +975,7 @@ async function assertNativeColorFixture(
         pickerColor.red,
         pickerColor.green,
         pickerColor.blue,
-        fixture.byteAlpha ? 103 / 255 : pickerColor.alpha - 0.1,
+        fixture.byteAlpha === true ? 103 / 255 : pickerColor.alpha - 0.1,
       ),
     )
 
@@ -972,12 +1005,14 @@ async function assertDocumentColor(
     'vscode.executeDocumentColorProvider',
     document.uri,
   )
-  assertEqual(colors?.length, 1, `${source}: one document color`)
+
+  assertEqual(colors.length, 1, `${source}: one document color`)
   const [color] = colors
   const expectedRange = new Range(
     document.positionAt(start),
     document.positionAt(start + source.length),
   )
+
   assertCondition(
     color.range.isEqual(expectedRange),
     `${source}: exact source range`,
@@ -987,6 +1022,7 @@ async function assertDocumentColor(
     source,
     'Expected full source text',
   )
+
   for (const channel of ['red', 'green', 'blue', 'alpha'] as const) {
     assertCondition(
       Math.abs(color.color[channel] - expected[channel]) <=
@@ -994,6 +1030,7 @@ async function assertDocumentColor(
       `${source}: ${channel} expected ${expected[channel]}, received ${color.color[channel]}`,
     )
   }
+
   return color
 }
 
@@ -1011,15 +1048,23 @@ async function getAlphaDecrementPayload(
     document.uri,
     color.range.start,
   )
-  for (const hover of hovers ?? []) {
+
+  for (const hover of hovers) {
     for (const content of hover.contents) {
-      const markdown = typeof content === 'string' ? content : content.value
+      const markdown =
+        typeof content === 'string'
+          ? content
+          : 'language' in content
+            ? ''
+            : content.value
+
       if (!markdown.includes('command:color-highlight.copyColorAsHex')) {
         continue
       }
+
       assertColorPreview(markdown, color.color)
       assertCondition(
-        hover.range?.isEqual(color.range),
+        hover.range?.isEqual(color.range) === true,
         `Expected full hover range for ${document.getText(color.range)}; received ${JSON.stringify(hover.range)}, expected ${JSON.stringify(color.range)}`,
       )
       assertEqual(
@@ -1030,20 +1075,28 @@ async function getAlphaDecrementPayload(
       const encoded = markdown.match(
         /command:color-highlight\.adjustColorAlpha\?(?<args>\S+) "Decrease opacity by 10 percentage points"\)/u,
       )?.groups?.args
-      assertCondition(encoded, 'Expected an alpha decrement command link')
+
+      assertCondition(
+        encoded !== undefined && encoded !== '',
+        'Expected an alpha decrement command link',
+      )
       const args: unknown = JSON.parse(decodeURIComponent(encoded))
+
       assertCondition(
         Array.isArray(args) && args.length === 1,
         'Expected one argument',
       )
       const payload: unknown = args[0]
+
       assertCondition(
         typeof payload === 'object' && payload !== null && 'delta' in payload,
         'Expected an alpha command payload',
       )
       assertEqual(payload.delta, -0.1, 'Expected alpha decrement')
+
       return payload
     }
   }
+
   throw new Error(`Missing native color hover for ${document.uri.toString()}`)
 }

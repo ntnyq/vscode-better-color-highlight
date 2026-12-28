@@ -307,6 +307,7 @@ function setupDocumentTracking(
   const debouncedTextRevision = useDebouncedRef(textRevision, 100)
   const changes = workspace.onDidChangeTextDocument(event => {
     if (event.document === doc && event.contentChanges.length > 0) {
+      view.changed(event.contentChanges)
       state.invalidate()
       textRevision.value++
     }

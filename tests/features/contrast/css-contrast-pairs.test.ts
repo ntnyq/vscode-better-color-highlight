@@ -6,7 +6,9 @@ import { findContrastPairs } from '../../../src/features/contrast/find-contrast-
  * Create a minimal detector context for the requested language.
  */
 function context(languageId: string): StrategyContext {
-  return { languageId }
+  return {
+    languageId,
+  }
 }
 
 describe('css contrast pairs', () => {

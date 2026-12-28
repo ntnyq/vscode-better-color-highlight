@@ -5,9 +5,9 @@
  */
 type ObjectConfigSource<TKey extends string, TValue extends object> = Record<
   TKey,
-  TValue
+  TValue | undefined
 > & {
-  readonly get?: <T>(section: string) => T | undefined
+  readonly get?: (section: string) => TValue | undefined
 }
 
 /**
@@ -27,6 +27,6 @@ export function readObjectConfigValue<
   fallback: TValue,
 ): TValue {
   return typeof source.get === 'function'
-    ? (source.get<TValue>(key) ?? fallback)
+    ? (source.get(key) ?? fallback)
     : (source[key] ?? fallback)
 }

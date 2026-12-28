@@ -16,6 +16,7 @@ const { activate, deactivate } = defineExtension(() => {
   logger.info(`✅ Activated, version: ${version} `)
 
   const colorDependencyRevision = useColorDependencyRevision()
+
   useCommands()
   const refreshPicker = useColorProvider()
 

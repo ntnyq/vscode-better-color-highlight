@@ -28,10 +28,15 @@ const context = {
  */
 function rangeOf(text: string, value: string, occurrence = 0) {
   let start = -1
+
   for (let index = 0; index <= occurrence; index++) {
     start = text.indexOf(value, start + 1)
   }
-  return { start, end: start + value.length }
+
+  return {
+    start,
+    end: start + value.length,
+  }
 }
 
 describe('resolveTailwindColorDefinition', () => {
@@ -87,6 +92,7 @@ describe('resolveTailwindColorDefinition', () => {
 
   it('preserves imported target URIs and ranges', async () => {
     const sourceText = '@theme { --color-brand: #abcdef; }'
+
     loadTailwindThemeSources.mockResolvedValueOnce([
       parseTailwindThemeSource(sourceText, 'file:///workspace/theme.css'),
       parseTailwindThemeSource('', context.filePath),
@@ -151,6 +157,7 @@ describe('resolveTailwindColorDefinition', () => {
 
     for (const text of cases) {
       const utility = text.lastIndexOf('bg-')
+
       await expect(
         resolveTailwindColorDefinition(text, utility + 3, context),
       ).resolves.toBeNull()

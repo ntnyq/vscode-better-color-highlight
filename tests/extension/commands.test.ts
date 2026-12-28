@@ -1,11 +1,11 @@
-import type * as ReactiveVscode from 'reactive-vscode'
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 
 type CommandHandler = (...args: unknown[]) => unknown
 interface MockRange {
-  readonly end: { offset: number }
-  readonly start: { offset: number }
+  readonly end: { offset: number; character?: number; line?: number }
+  readonly start: { offset: number; character?: number; line?: number }
 }
 
 const registeredCommands = new Map<string, CommandHandler>()
@@ -29,20 +29,26 @@ const getText = vi.fn<(range?: MockRange) => string>(range => {
   return sourceText.slice(range.start.offset, range.end.offset)
 })
 const replace = vi.fn<(range: unknown, value: string) => void>()
-/* oxlint-disable promise/prefer-await-to-callbacks */
+
 const edit = vi.fn<
   (callback: (builder: { replace: typeof replace }) => void) => boolean
 >(callback => {
   callback({ replace })
+
   return true
 })
-/* oxlint-enable promise/prefer-await-to-callbacks */
 const activeTextEditor = {
   document: {
     getText,
     languageId: 'css',
     offsetAt: () => 16,
-    positionAt: (offset: number) => ({ character: offset, line: 0, offset }),
+    positionAt(offset: number) {
+      return {
+        character: offset,
+        line: 0,
+        offset,
+      }
+    },
     uri: {
       toString: () => 'file:///tmp/example.css',
     },
@@ -77,99 +83,109 @@ const configSnapshot = {
   debug: false,
 }
 
-vi.mock(
-  import('reactive-vscode'),
-  () =>
-    ({
-      defineConfig: vi.fn<
-        () => typeof configSnapshot & {
-          update: typeof updateConfig
-        }
-      >(() => ({ ...configSnapshot, update: updateConfig })),
-      defineLogger: vi.fn<
-        () => {
-          error: ReturnType<typeof vi.fn<(message: string) => void>>
-          info: ReturnType<typeof vi.fn<(message: string) => void>>
-        }
-      >(() => ({
-        error: vi.fn<(message: string) => void>(),
-        info: vi.fn<(message: string) => void>(),
-      })),
-      useCommand: vi.fn<(command: string, handler: CommandHandler) => void>(
-        (command, handler) => {
-          registeredCommands.set(command, handler)
-        },
-      ),
-    }) as unknown as Partial<typeof ReactiveVscode>,
-)
+vi.mock('reactive-vscode', () => ({
+  defineConfig: vi.fn<
+    () => typeof configSnapshot & {
+      update: typeof updateConfig
+    }
+  >(() => ({
+    ...configSnapshot,
+    update: updateConfig,
+  })),
+  defineLogger: vi.fn<
+    () => {
+      error: ReturnType<typeof vi.fn<(message: string) => void>>
+      info: ReturnType<typeof vi.fn<(message: string) => void>>
+    }
+  >(() => ({
+    error: vi.fn<(message: string) => void>(),
+    info: vi.fn<(message: string) => void>(),
+  })),
+  useCommand: vi.fn<(command: string, handler: CommandHandler) => void>(
+    (command, handler) => {
+      registeredCommands.set(command, handler)
+    },
+  ),
+}))
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      env: {
-        clipboard: {
-          writeText,
-        },
-      },
-      commands: { executeCommand },
-      ConfigurationTarget: { Workspace: 2 },
-      ProgressLocation: { Notification: 15 },
-      QuickInputButtons: { Back: {} },
-      Selection: class {
-        public readonly end: unknown
-        public readonly start: unknown
-        public constructor(start: unknown, end: unknown) {
-          this.start = start
-          this.end = end
-        }
-      },
-      ThemeIcon: class {
-        public readonly id: string
-        public constructor(id: string) {
-          this.id = id
-        }
-      },
-      Uri: { parse: (value: string) => ({ toString: () => value }) },
-      window: {
-        activeTextEditor,
-        showInformationMessage,
-        showTextDocument,
-        showWarningMessage,
-      },
-      Range: class {
-        public readonly end: { offset: number }
-        public readonly start: { offset: number }
+vi.mock('vscode', () => ({
+  env: {
+    clipboard: {
+      writeText,
+    },
+  },
+  commands: { executeCommand },
+  ConfigurationTarget: { Workspace: 2 },
+  ProgressLocation: { Notification: 15 },
+  QuickInputButtons: { Back: {} },
+  Selection: class {
+    public readonly end: unknown
+    public readonly start: unknown
+    public constructor(start: unknown, end: unknown) {
+      this.start = start
+      this.end = end
+    }
+  },
+  ThemeIcon: class {
+    public readonly id: string
+    public constructor(id: string) {
+      this.id = id
+    }
+  },
+  Uri: {
+    parse(value: string) {
+      return {
+        toString: () => value,
+      }
+    },
+  },
+  window: {
+    activeTextEditor,
+    showInformationMessage,
+    showTextDocument,
+    showWarningMessage,
+  },
+  Range: class {
+    public readonly end: { offset: number; character?: number; line?: number }
+    public readonly start: { offset: number; character?: number; line?: number }
 
-        public constructor(
-          start: { offset: number } | number,
-          end: { offset: number } | number,
-          endLine?: number,
-          endCharacter?: number,
-        ) {
-          this.start =
-            typeof start === 'number'
-              ? ({ character: end, line: start, offset: end } as never)
-              : start
-          this.end =
-            typeof start === 'number'
-              ? ({
-                  character: endCharacter,
-                  line: endLine,
-                  offset: endCharacter,
-                } as never)
-              : (end as { offset: number })
+    public constructor(
+      start: { offset: number } | number,
+      end: { offset: number } | number,
+      endLine?: number,
+      endCharacter?: number,
+    ) {
+      if (
+        typeof start === 'number' &&
+        typeof end === 'number' &&
+        endCharacter !== undefined
+      ) {
+        this.start = { character: end, line: start, offset: end }
+        this.end = {
+          character: endCharacter,
+          line: endLine,
+          offset: endCharacter,
         }
-      },
-      workspace: {
-        getConfiguration: () => ({ update: updateWorkspaceConfig }),
-        isTrusted: true,
-        openTextDocument: vi.fn<
-          () => Promise<typeof activeTextEditor.document>
-        >(() => Promise.resolve(activeTextEditor.document)),
-      },
-    }) as unknown as Partial<typeof Vscode>,
-)
+      } else if (typeof start === 'object' && typeof end === 'object') {
+        this.start = start
+        this.end = end
+      } else {
+        throw new Error('Invalid range')
+      }
+    }
+  },
+  workspace: {
+    getConfiguration() {
+      return {
+        update: updateWorkspaceConfig,
+      }
+    },
+    isTrusted: true,
+    openTextDocument: vi.fn<() => Promise<typeof activeTextEditor.document>>(
+      () => Promise.resolve(activeTextEditor.document),
+    ),
+  },
+}))
 
 describe('useCommands', () => {
   beforeEach(() => {
@@ -193,6 +209,7 @@ describe('useCommands', () => {
       configSnapshot.useARGB = useARGB
       sourceText = originalText
       const { useCommands } = await import('../../src/extension/commands')
+
       useCommands()
       await registeredCommands.get('color-highlight.adjustColorAlpha')?.({
         delta: -0.1,
@@ -241,18 +258,19 @@ describe('useCommands', () => {
     const { contrastDiagnosticStore } =
       await import('../../src/features/contrast/diagnostics')
     const { Range } = await import('vscode')
+
     contrastDiagnosticStore.set(activeTextEditor.document.uri, 4, [
       {
-        diagnostic: {
+        diagnostic: fromPartial<Vscode.Diagnostic>({
           range: new Range(
-            activeTextEditor.document.positionAt(
-              14,
-            ) as unknown as Vscode.Position,
-            activeTextEditor.document.positionAt(
-              18,
-            ) as unknown as Vscode.Position,
+            fromPartial<Vscode.Position>(
+              activeTextEditor.document.positionAt(14),
+            ),
+            fromPartial<Vscode.Position>(
+              activeTextEditor.document.positionAt(18),
+            ),
           ),
-        } as Vscode.Diagnostic,
+        }),
         pair: {
           background: {
             color: 'rgb(255, 255, 255)',
@@ -270,6 +288,7 @@ describe('useCommands', () => {
       },
     ])
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
 
     await registeredCommands.get(
@@ -286,8 +305,12 @@ describe('useCommands', () => {
     expect(executeCommand).toHaveBeenCalledWith(
       'color-highlight.checkColorContrast',
       expect.objectContaining({
-        background: expect.objectContaining({ color: 'rgb(255, 255, 255)' }),
-        foreground: expect.objectContaining({ color: 'rgb(119, 119, 119)' }),
+        background: expect.objectContaining({
+          color: 'rgb(255, 255, 255)',
+        }) as unknown,
+        foreground: expect.objectContaining({
+          color: 'rgb(119, 119, 119)',
+        }) as unknown,
       }),
     )
     const validPayload = {
@@ -298,6 +321,7 @@ describe('useCommands', () => {
       uri: 'file:///tmp/example.css',
       version: 4,
     }
+
     await registeredCommands.get(
       'color-highlight.internal.revealContrastForeground',
     )?.(validPayload)
@@ -349,18 +373,19 @@ describe('useCommands', () => {
     const { contrastDiagnosticStore } =
       await import('../../src/features/contrast/diagnostics')
     const { Range } = await import('vscode')
+
     contrastDiagnosticStore.set(activeTextEditor.document.uri, 4, [
       {
-        diagnostic: {
+        diagnostic: fromPartial<Vscode.Diagnostic>({
           range: new Range(
-            activeTextEditor.document.positionAt(
-              14,
-            ) as unknown as Vscode.Position,
-            activeTextEditor.document.positionAt(
-              18,
-            ) as unknown as Vscode.Position,
+            fromPartial<Vscode.Position>(
+              activeTextEditor.document.positionAt(14),
+            ),
+            fromPartial<Vscode.Position>(
+              activeTextEditor.document.positionAt(18),
+            ),
           ),
-        } as Vscode.Diagnostic,
+        }),
         pair: {
           background: {
             color: 'rgb(255, 255, 255)',
@@ -378,6 +403,7 @@ describe('useCommands', () => {
       },
     ])
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
 
     await registeredCommands.get(
@@ -402,6 +428,7 @@ describe('useCommands', () => {
     vi.resetModules()
     registeredCommands.clear()
     const updatePromise = Promise.resolve()
+
     updateConfig.mockReturnValue(updatePromise)
 
     const { useCommands } = await import('../../src/extension/commands')
@@ -470,6 +497,7 @@ describe('useCommands', () => {
     replace.mockClear()
     sourceText = '#f00'
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
     const payload = {
       originalText: sourceText,
@@ -480,6 +508,7 @@ describe('useCommands', () => {
     const replaceColor = registeredCommands.get(
       'color-highlight.replaceColorAsHex',
     )
+
     await replaceColor?.({ ...payload, range: { start: 0.1, end: 4.1 } })
     await replaceColor?.({
       ...payload,
@@ -505,8 +534,10 @@ describe('useCommands', () => {
       registeredCommands.clear()
       replace.mockClear()
       const prefix = '/* 🎨 */ .box { color: '
+
       sourceText = `${prefix}${originalText}; }`
       const { useCommands } = await import('../../src/extension/commands')
+
       useCommands()
 
       const payload = {
@@ -518,16 +549,17 @@ describe('useCommands', () => {
         uri: 'file:///tmp/example.css',
         value: '#802040',
       }
+
       await registeredCommands.get('color-highlight.replaceColorAsHex')?.(
         payload,
       )
 
       expect(replace).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          start: expect.objectContaining({ offset: prefix.length }),
+          start: expect.objectContaining({ offset: prefix.length }) as unknown,
           end: expect.objectContaining({
             offset: prefix.length + originalText.length,
-          }),
+          }) as unknown,
         }),
         '#802040',
       )
@@ -583,8 +615,10 @@ describe('useCommands', () => {
       registeredCommands.clear()
       replace.mockClear()
       const prefix = '/* 🎨 */ .box { color: '
+
       sourceText = `${prefix}${originalText}; }`
       const { useCommands } = await import('../../src/extension/commands')
+
       useCommands()
       const payload = {
         delta: -0.1,
@@ -603,10 +637,10 @@ describe('useCommands', () => {
 
       expect(replace).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          start: expect.objectContaining({ offset: prefix.length }),
+          start: expect.objectContaining({ offset: prefix.length }) as unknown,
           end: expect.objectContaining({
             offset: prefix.length + originalText.length,
-          }),
+          }) as unknown,
         }),
         expected,
       )
@@ -728,6 +762,7 @@ describe('useCommands', () => {
     replace.mockClear()
     sourceText = 'new UnityEngine.Color(1f, 0f, 0f)'
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
     await registeredCommands.get('color-highlight.replaceColorAsHex')?.({
       originalText: sourceText,
@@ -796,6 +831,7 @@ describe('useCommands', () => {
       sourceText = `android.graphics.Color.rgb(255, ${comment} 0, 0)`
       activeTextEditor.document.languageId = languageId
       const { useCommands } = await import('../../src/extension/commands')
+
       useCommands()
       await registeredCommands.get('color-highlight.adjustColorAlpha')?.({
         delta: -0.1,
@@ -866,6 +902,7 @@ describe('useCommands', () => {
       sourceText = original
       activeTextEditor.document.languageId = languageId
       const { useCommands } = await import('../../src/extension/commands')
+
       useCommands()
       await registeredCommands.get('color-highlight.adjustColorAlpha')?.({
         delta: -0.5,
@@ -885,6 +922,7 @@ describe('useCommands', () => {
     edit.mockClear()
     replace.mockClear()
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
 
     sourceText = 'Color.fromRGBO(57, 197, 187, 0.5)'
@@ -922,6 +960,7 @@ describe('useCommands', () => {
     edit.mockClear()
     replace.mockClear()
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
 
     sourceText = 'Color.fromRGBO(57, 197, 187, 0.52345)'
@@ -945,6 +984,7 @@ describe('useCommands', () => {
     edit.mockClear()
     replace.mockClear()
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
 
     sourceText =
@@ -975,6 +1015,7 @@ describe('useCommands', () => {
       uri: 'file:///tmp/example.css',
     }
     const { useCommands } = await import('../../src/extension/commands')
+
     useCommands()
 
     await registeredCommands.get('color-highlight.replaceColorAsHex')?.({

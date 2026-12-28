@@ -5,6 +5,7 @@ import {
   formatCssColor,
   parseCssColorExpression,
 } from '../../../../src/engine/strategies/css-color/parser'
+import { requireValue } from '../../../require-value'
 
 const CHANNELS = new Map([
   ['r', 125],
@@ -122,14 +123,17 @@ describe('static CSS sign-related calculations', () => {
     'shares exact nesting, token, and character limits with %s()',
     name => {
       const nested = `${`${name}(`.repeat(32)}1${')'.repeat(32)}`
+
       expect(evaluateColorCalc(nested, CHANNELS)?.value).toBe(1)
       expect(evaluateColorCalc(`calc(${nested})`, CHANNELS)).toBeNull()
       const tokens = `${name}(${Array.from({ length: 127 }, () => '1').join(' + ')})`
+
       expect(evaluateColorCalc(tokens, CHANNELS)).not.toBeNull()
       expect(
         evaluateColorCalc(tokens.replace(')', ' + 1)'), CHANNELS),
       ).toBeNull()
       const source = `${name}(${' '.repeat(4093 - name.length)}1)`
+
       expect(source).toHaveLength(4096)
       expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
       expect(evaluateColorCalc(`${source} `, CHANNELS)).toBeNull()
@@ -138,6 +142,7 @@ describe('static CSS sign-related calculations', () => {
 
   it('shares nesting limits with every other calculation family', () => {
     const source = `${'abs(sign(min(round('.repeat(8)}1${', 1), 2)))'.repeat(8)}`
+
     expect(evaluateColorCalc(source, CHANNELS)?.value).toBe(1)
     expect(evaluateColorCalc(`max(${source})`, CHANNELS)).toBeNull()
   })
@@ -170,7 +175,8 @@ describe('static CSS sign-related calculations', () => {
     ['rgb(from color(srgb abs(-1) 0 0) sign(r) g b)', 'rgb(1, 0, 0)'],
   ])('owns the complete color expression %s', (source, color) => {
     const parsed = parseCssColorExpression(source)
-    expect(parsed && formatCssColor(parsed)).toBe(color)
+
+    expect(formatCssColor(requireValue(parsed))).toBe(color)
     expect(findColorFunctions(source)).toStrictEqual([
       { start: 0, end: source.length, color },
     ])
@@ -196,6 +202,7 @@ describe('static CSS sign-related calculations', () => {
   it('recovers later complete colors after unclosed sign functions', () => {
     const invalid = `rgb(${'abs(sign('.repeat(10_000)}1; `
     const valid = 'rgb(abs(-128) 0 0)'
+
     expect(findColorFunctions(invalid + valid)).toStrictEqual([
       {
         start: invalid.length,

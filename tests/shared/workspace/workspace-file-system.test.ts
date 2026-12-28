@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import type * as Vscode from 'vscode'
 import {
   basenameWorkspacePath,
   dirnameWorkspacePath,
@@ -25,35 +24,31 @@ const openDocument = {
   version: 7,
 }
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      FileType: { File: 1, Directory: 2 },
-      Uri: {
-        file: () => fileUri,
-        parse: () => fileUri,
-      },
-      workspace: {
-        fs: {
-          readDirectory: vi
-            .fn<() => Promise<[string, number][]>>()
-            .mockResolvedValue([
-              ['values', 2],
-              ['colors.xml', 1],
-              ['linked', 66],
-            ]),
-          readFile: vi
-            .fn<() => Promise<Uint8Array>>()
-            .mockResolvedValue(new TextEncoder().encode('disk text')),
-          stat: vi
-            .fn<() => Promise<{ mtime: number; size: number }>>()
-            .mockResolvedValue({ mtime: 1, size: 9 }),
-        },
-        textDocuments: [openDocument],
-      },
-    }) as unknown as Partial<typeof Vscode>,
-)
+vi.mock('vscode', () => ({
+  FileType: { File: 1, Directory: 2 },
+  Uri: {
+    file: () => fileUri,
+    parse: () => fileUri,
+  },
+  workspace: {
+    fs: {
+      readDirectory: vi
+        .fn<() => Promise<[string, number][]>>()
+        .mockResolvedValue([
+          ['values', 2],
+          ['colors.xml', 1],
+          ['linked', 66],
+        ]),
+      readFile: vi
+        .fn<() => Promise<Uint8Array>>()
+        .mockResolvedValue(new TextEncoder().encode('disk text')),
+      stat: vi
+        .fn<() => Promise<{ mtime: number; size: number }>>()
+        .mockResolvedValue({ mtime: 1, size: 9 }),
+    },
+    textDocuments: [openDocument],
+  },
+}))
 
 describe('workspace file system path helpers', () => {
   it('enumerates provider entries without following symbolic links', async () => {
@@ -142,7 +137,7 @@ describe('workspace file system path helpers', () => {
       ':root { --brand: #0ea5e9; }',
     )
     await expect(statWorkspaceFile('/tmp/tokens.css')).resolves.toStrictEqual({
-      documentSession: expect.any(Number),
+      documentSession: expect.any(Number) as unknown,
       documentVersion: 7,
       mtimeMs: 1,
       size: 27,

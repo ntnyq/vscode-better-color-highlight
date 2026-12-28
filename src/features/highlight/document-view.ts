@@ -1,14 +1,21 @@
-import type { TextDocument, TextEditor } from 'vscode'
+import type {
+  TextDocument,
+  TextEditor,
+  TextDocumentContentChangeEvent,
+} from 'vscode'
 import { DecorationTypeCache } from './decorations/decoration-type'
-import { clearDecorations } from './highlight-run'
 import { clearHighlightState } from './state'
 
-type Paint = (editor: TextEditor, cache: DecorationTypeCache) => void
+type Paint = (
+  editors: readonly TextEditor[],
+  cache: DecorationTypeCache,
+) => void
 
-/** One scan and render plan per document, independent decorations per split. */
+/** Splits share registered types but receive their own editor decorations. */
 export class DocumentView {
   public readonly document: TextDocument
-  private readonly editors = new Map<TextEditor, DecorationTypeCache>()
+  private readonly cache = new DecorationTypeCache()
+  private editors: ReadonlySet<TextEditor> = new Set()
   private paint?: Paint
 
   public constructor(document: TextDocument) {
@@ -16,29 +23,24 @@ export class DocumentView {
   }
 
   public sync(visible: ReadonlySet<TextEditor>) {
-    for (const [editor, cache] of this.editors) {
-      if (!visible.has(editor)) {
-        cache.dispose()
-        this.editors.delete(editor)
-      }
-    }
+    const added = [...visible].filter(editor => !this.editors.has(editor))
 
-    for (const editor of visible) {
-      if (!this.editors.has(editor)) {
-        const cache = new DecorationTypeCache()
+    this.editors = visible
 
-        this.editors.set(editor, cache)
-        this.paint?.(editor, cache)
-      }
+    if (added.length) {
+      // A new split has no decorations, including when it opens during debounce.
+      this.cache.overview.clear()
+      this.paint?.(added, this.cache)
     }
   }
 
   public render(paint: Paint) {
     this.paint = paint
+    paint([...this.editors], this.cache)
+  }
 
-    for (const [editor, cache] of this.editors) {
-      paint(editor, cache)
-    }
+  public changed(changes: readonly TextDocumentContentChangeEvent[]) {
+    this.cache.overview.changed(changes)
   }
 
   public invalidate() {
@@ -46,12 +48,22 @@ export class DocumentView {
   }
 
   public clear() {
-    this.render(clearDecorations)
     this.invalidate()
+    clearHighlightState(this.document.uri.toString())
+
+    for (const type of this.cache.getAll()) {
+      for (const editor of this.editors) {
+        editor.setDecorations(type, [])
+      }
+    }
+
+    this.cache.clear()
   }
 
   public dispose() {
-    this.sync(new Set())
+    this.invalidate()
+    this.editors = new Set()
+    this.cache.dispose()
     clearHighlightState(this.document.uri.toString())
   }
 }

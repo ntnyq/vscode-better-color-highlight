@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import type { ColorMatch } from '../../../src/engine/detection'
 import { findStylusVars } from '../../../src/engine/strategies/stylus-vars'
 import { FIXTURE_STYLUS } from '../../fixtures'
 
-describe(findStylusVars, () => {
+describe('findStylusVars', () => {
   it('finds Stylus variable usages in property values', async () => {
     const text = `
       named-red = #ff0000
@@ -10,6 +11,7 @@ describe(findStylusVars, () => {
         color named-red
     `
     const result = await findStylusVars(text)
+
     expect(
       result.some(match => text.slice(match.start, match.end) === 'named-red'),
     ).toBe(true)
@@ -51,6 +53,7 @@ describe(findStylusVars, () => {
         color $named-red
     `
     const result = await findStylusVars(text)
+
     expect(
       result.some(match => text.slice(match.start, match.end) === '$named-red'),
     ).toBe(true)
@@ -64,6 +67,7 @@ describe(findStylusVars, () => {
         color: $named-red
     `
     const result = await findStylusVars(text)
+
     expect(
       result.some(match => text.slice(match.start, match.end) === '$named-red'),
     ).toBe(true)
@@ -78,6 +82,7 @@ describe(findStylusVars, () => {
         color named-red
     `
     const result = await findStylusVars(text)
+
     expect(
       result.some(match => match.start === text.lastIndexOf('named-red')),
     ).toBe(true)
@@ -106,6 +111,7 @@ describe(findStylusVars, () => {
         border-color red
     `
     const result = await findStylusVars(text)
+
     expect(result.some(match => match.start === text.indexOf('red2'))).toBe(
       false,
     )
@@ -192,20 +198,8 @@ describe(findStylusVars, () => {
     expect(result.some(match => match.color === 'rgb(255, 0, 0)')).toBe(true)
     expect(result.some(match => match.color === 'rgb(30, 64, 175)')).toBe(true)
     expect(result.some(match => match.color === 'rgb(124, 58, 237)')).toBe(true)
-    expect(
-      result.some(
-        match =>
-          text.slice(match.start, match.end) === '$token-rgb' &&
-          match.color === 'rgb(255, 0, 0)',
-      ),
-    ).toBe(true)
-    expect(
-      result.some(
-        match =>
-          text.slice(match.start, match.end) === '$token-hsl' &&
-          match.color === 'rgb(255, 0, 0)',
-      ),
-    ).toBe(true)
+    expect(result.some(match => matchesRgbToken(text, match))).toBe(true)
+    expect(result.some(match => matchesHslToken(text, match))).toBe(true)
     expect(usages).not.toStrictEqual(
       expect.arrayContaining(['color', 'background', 'border-color']),
     )
@@ -259,3 +253,17 @@ describe(findStylusVars, () => {
     expect(falsePropertyHits).toStrictEqual([])
   })
 })
+
+function matchesHslToken(text: string, match: ColorMatch) {
+  return (
+    text.slice(match.start, match.end) === '$token-hsl' &&
+    match.color === 'rgb(255, 0, 0)'
+  )
+}
+
+function matchesRgbToken(text: string, match: ColorMatch) {
+  return (
+    text.slice(match.start, match.end) === '$token-rgb' &&
+    match.color === 'rgb(255, 0, 0)'
+  )
+}

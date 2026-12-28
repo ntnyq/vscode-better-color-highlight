@@ -10,10 +10,15 @@ import {
  */
 function rangeOf(text: string, value: string, occurrence = 0) {
   let start = -1
+
   for (let index = 0; index <= occurrence; index++) {
     start = text.indexOf(value, start + 1)
   }
-  return { start, end: start + value.length }
+
+  return {
+    start,
+    end: start + value.length,
+  }
 }
 
 /**
@@ -28,7 +33,7 @@ function resolve(...texts: string[]) {
   )
 }
 
-describe(resolveTailwindTheme, () => {
+describe('resolveTailwindTheme', () => {
   it.each([
     '--brand: red !important;',
     '--brand: red !important; --brand: blue;',
@@ -100,6 +105,7 @@ describe(resolveTailwindTheme, () => {
 
     const base = await resolveTailwindThemeColor(theme, 'base')
     const brand = await resolveTailwindThemeColor(theme, 'brand')
+
     expect(base?.value).toMatch(/^rgb\(/u)
     expect(brand?.value).toBe(base?.value)
   })

@@ -1,4 +1,5 @@
 import { hexToRgb, hexARGBToRgb, rgbString } from '../../shared/color'
+import { isNonEmptyString } from '../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../detection'
 import { isAndroidResourceXml } from '../presentation/source-context'
 
@@ -36,6 +37,7 @@ function isDartColorConstructorHex(
   if (context?.languageId !== 'dart') {
     return false
   }
+
   return /Color\(\s*$/u.test(text.slice(Math.max(0, start - 16), start))
 }
 
@@ -50,6 +52,7 @@ function isComposeColorConstructorHex(
   if (context?.languageId !== 'kotlin') {
     return false
   }
+
   return /\bColor\(\s*$/u.test(text.slice(Math.max(0, start - 24), start))
 }
 
@@ -69,31 +72,31 @@ export function findHexRGBA(
 
   for (const m of text.matchAll(HEX_REGEX)) {
     const fullMatch = m.groups?.hex
-    if (!fullMatch) {
+
+    if (!isNonEmptyString(fullMatch)) {
       continue
     }
 
-    const preceding = m.groups?.prefix ?? ''
+    const preceding = hexPrefix(m)
 
     // Skip if preceded by a word character (e.g. font-size:0x...)
     if (/\w/u.test(preceding)) {
       continue
     }
+
     if (isShortNumericHex(fullMatch)) {
       continue
     }
 
-    const isAndroidHex =
-      fullMatch.startsWith('#') &&
-      Boolean(
-        context && isAndroidResourceXml(context.languageId, context.filePath),
-      )
+    const isAndroidHex = usesAndroidHex(fullMatch, context)
     const result = isAndroidHex ? hexARGBToRgb(fullMatch) : hexToRgb(fullMatch)
+
     if (!result) {
       continue
     }
 
-    const start = (m.index ?? 0) + preceding.length
+    const start = m.index + preceding.length
+
     if (
       isDartColorConstructorHex(text, start, context) ||
       isComposeColorConstructorHex(text, start, context)
@@ -108,16 +111,36 @@ export function findHexRGBA(
       start,
       end,
       color,
-      ...(isAndroidHex
-        ? {
-            editMode: 'source' as const,
-            sourceKind: 'android-xml-hex' as const,
-          }
-        : {}),
+      ...androidSource(isAndroidHex),
     })
   }
 
   return matches
+}
+
+function androidSource(isAndroidHex: boolean) {
+  return isAndroidHex
+    ? {
+        editMode: 'source' as const,
+        sourceKind: 'android-xml-hex' as const,
+      }
+    : {}
+}
+
+function hexPrefix(m: RegExpExecArray) {
+  return m.groups?.prefix ?? ''
+}
+
+function usesAndroidHex(
+  fullMatch: string,
+  context: StrategyContext | undefined,
+) {
+  return (
+    fullMatch.startsWith('#') &&
+    Boolean(
+      context && isAndroidResourceXml(context.languageId, context.filePath),
+    )
+  )
 }
 
 /**
@@ -136,25 +159,29 @@ export function findHexARGB(
 
   for (const m of text.matchAll(HEX_REGEX)) {
     const fullMatch = m.groups?.hex
-    if (!fullMatch) {
+
+    if (!isNonEmptyString(fullMatch)) {
       continue
     }
 
-    const preceding = m.groups?.prefix ?? ''
+    const preceding = hexPrefix(m)
 
     if (/\w/u.test(preceding)) {
       continue
     }
+
     if (isShortNumericHex(fullMatch)) {
       continue
     }
 
     const result = hexARGBToRgb(fullMatch)
+
     if (!result) {
       continue
     }
 
-    const start = (m.index ?? 0) + preceding.length
+    const start = m.index + preceding.length
+
     if (
       isDartColorConstructorHex(text, start, context) ||
       isComposeColorConstructorHex(text, start, context)
@@ -165,21 +192,13 @@ export function findHexARGB(
     const end = start + fullMatch.length
     const color = rgbString(result.r, result.g, result.b, result.a)
 
-    const isAndroidHex =
-      fullMatch.startsWith('#') &&
-      Boolean(
-        context && isAndroidResourceXml(context.languageId, context.filePath),
-      )
+    const isAndroidHex = usesAndroidHex(fullMatch, context)
+
     matches.push({
       start,
       end,
       color,
-      ...(isAndroidHex
-        ? {
-            editMode: 'source' as const,
-            sourceKind: 'android-xml-hex' as const,
-          }
-        : {}),
+      ...androidSource(isAndroidHex),
     })
   }
 

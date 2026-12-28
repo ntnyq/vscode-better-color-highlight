@@ -60,17 +60,22 @@ function responses() {
 
 function requester(data = responses()) {
   return vi.fn<typeof fetch>(url => {
-    const entry = [...data].find(([suffix]) => String(url).endsWith(suffix))
+    const entry = [...data].find(([suffix]) => requestUrl(url).endsWith(suffix))
+
     if (!entry) {
-      throw new Error(`Unexpected request ${url}`)
+      throw new Error(`Unexpected request ${requestUrl(url)}`)
     }
+
     const value = entry[1]
+
     if (value instanceof Error) {
       throw value
     }
+
     if (value instanceof Response) {
       return Promise.resolve(value)
     }
+
     return Promise.resolve(
       new Response(Buffer.isBuffer(value) ? value : JSON.stringify(value)),
     )
@@ -80,6 +85,7 @@ function requester(data = responses()) {
 describe('read-only public release verification', () => {
   it('verifies the public stable release, peeled tag, manifest, and exact VSIX', async () => {
     const request = requester()
+
     await expect(verifyPublication(OPTIONS, request)).resolves.toMatchObject({
       status: 'verified',
       checks: [
@@ -89,27 +95,41 @@ describe('read-only public release verification', () => {
     })
     expect(request).toHaveBeenCalledTimes(6)
     const galleryCall = request.mock.calls.find(([url]) =>
-      String(url).endsWith('extensionquery'),
+      requestUrl(url).endsWith('extensionquery'),
     )
+
     expect(galleryCall?.[1]?.method).toBe('POST')
-    const body = JSON.parse(String(galleryCall?.[1]?.body))
-    expect(body.flags).toBe(33)
-    expect(body.filters[0].criteria).toStrictEqual([
-      { filterType: 7, value: `${OPTIONS.publisher}.${OPTIONS.name}` },
-    ])
+    const payload = galleryCall?.[1]?.body
+
+    expect.assert(typeof payload === 'string')
+    const body: unknown = JSON.parse(payload)
+
+    expect(body).toMatchObject({
+      flags: 33,
+      filters: [
+        {
+          criteria: [
+            { filterType: 7, value: `${OPTIONS.publisher}.${OPTIONS.name}` },
+          ],
+        },
+      ],
+    })
     const externalCalls = request.mock.calls.filter(
-      ([url]) => !String(url).startsWith('https://api.github.com/'),
+      ([url]) => !requestUrl(url).startsWith('https://api.github.com/'),
     )
-    for (const [, init] of externalCalls) {
-      expect(init?.headers ?? {}).not.toHaveProperty('Authorization')
+
+    for (const [, { headers = {} } = {}] of externalCalls) {
+      expect(headers).not.toHaveProperty('Authorization')
     }
+
     for (const [, init] of request.mock.calls) {
-      expect(['GET', 'POST']).toContain(init?.method ?? 'GET')
+      expect(['GET', 'POST']).toContain(requestMethod(init))
     }
   })
 
   it('supports lightweight tags', async () => {
     const data = responses()
+
     data.set('git/ref/tags/v0.9.0', {
       object: { type: 'commit', sha: OPTIONS.commit },
     })
@@ -182,8 +202,10 @@ describe('read-only public release verification', () => {
     'reports %s failures without claiming verification',
     async (key, value, status) => {
       const data = responses()
+
       data.set(key, value)
       const result = await verifyPublication(OPTIONS, requester(data))
+
       expect(result.status).toBe(status)
       expect(result.checks.some(item => item.status === 'verified')).toBe(true)
     },
@@ -191,6 +213,7 @@ describe('read-only public release verification', () => {
 
   it('reports a hash mismatch even when GitHub is still synchronizing', async () => {
     const data = responses()
+
     data.set('releases/tags/v0.9.0', new Response('', { status: 404 }))
     data.set('vspackage', Buffer.from('different'))
     await expect(
@@ -208,6 +231,7 @@ describe('read-only public release verification', () => {
     'rejects invalid expected evidence before requesting public services: %j',
     async overrides => {
       const request = requester()
+
       await expect(
         verifyPublication({ ...OPTIONS, ...overrides }, request),
       ).rejects.toThrow('Expected a stable version')
@@ -215,3 +239,15 @@ describe('read-only public release verification', () => {
     },
   )
 })
+
+function requestUrl(url: Parameters<typeof fetch>[0]) {
+  if (typeof url === 'string') {
+    return url
+  }
+
+  return url instanceof URL ? url.href : url.url
+}
+
+function requestMethod({ method = 'GET' }: RequestInit = {}) {
+  return method
+}

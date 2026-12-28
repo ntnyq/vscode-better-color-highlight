@@ -10,6 +10,8 @@ import {
   resolveCliArgsFromVSCodeExecutablePath,
   runTests,
 } from '@vscode/test-electron'
+import packageManifest from '../../package.json' with { type: 'json' }
+import { isNonEmptyString } from '../../src/shared/guards.ts'
 
 const execute = promisify(execFile)
 const rootDir = resolve(import.meta.dirname, '../..')
@@ -22,6 +24,7 @@ try {
   const packed = await execute('pnpm', ['run', 'pack', '--out', vsix], {
     cwd: rootDir,
   })
+
   process.stdout.write(packed.stdout)
   const vscodeExecutablePath = await downloadAndUnzipVSCode('stable')
   const [cli, ...cliArgs] =
@@ -36,29 +39,44 @@ try {
     vsix,
     '--force',
   ])
+
   process.stdout.write(installed.stdout)
   const extensionDirectories = await readdir(extensionsDir)
   const directory = extensionDirectories.find(name =>
     name.startsWith('ntnyq.vscode-better-color-highlight-'),
   )
+
   assert.ok(
-    directory,
+    isNonEmptyString(directory),
     'Expected the VSIX to install in the isolated extension directory',
   )
   const installedPath = join(extensionsDir, directory)
-  const manifest = JSON.parse(
+  const manifest: unknown = JSON.parse(
     await readFile(join(installedPath, 'package.json'), 'utf8'),
-  ) as { main: string; browser: string; version: string }
-  const sourceManifest = JSON.parse(
-    await readFile(join(rootDir, 'package.json'), 'utf8'),
-  ) as { version: string }
+  )
+
+  assert.ok(
+    manifest !== null &&
+      typeof manifest === 'object' &&
+      'version' in manifest &&
+      'main' in manifest &&
+      'browser' in manifest,
+  )
+  assert.ok(typeof manifest.main === 'string')
+  assert.ok(typeof manifest.browser === 'string')
+  const sourceManifest = packageManifest
+
   assert.equal(manifest.version, sourceManifest.version)
+
   for (const entry of [manifest.main, manifest.browser]) {
     const contents = await readFile(join(installedPath, entry))
+
     assert.ok(contents.length > 0)
   }
+
   const runtimeFiles = await readdir(join(installedPath, 'dist'))
-  assert.deepEqual(runtimeFiles.sort(), ['index.cjs', 'index.js'])
+
+  assert.deepEqual(runtimeFiles.toSorted(), ['index.cjs', 'index.js'])
   // Load the installed distribution so workspace files cannot mask packaging gaps.
   await runTests({
     vscodeExecutablePath,

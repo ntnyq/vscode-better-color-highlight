@@ -29,17 +29,29 @@ export function createWorkspaceReadBudget(
   }
 
   const claimed = new Set<string>()
+
   return {
     tryClaim(value) {
       const identity = getWorkspacePathIdentity(value)
+
       if (claimed.has(identity)) {
         return true
       }
+
       if (claimed.size >= maxUniqueReads) {
         return false
       }
+
       claimed.add(identity)
+
       return true
     },
   }
+}
+
+export function exceedsReadBudget(
+  budget: WorkspaceReadBudget | undefined,
+  filePath: string,
+) {
+  return budget !== undefined && !budget.tryClaim(filePath)
 }

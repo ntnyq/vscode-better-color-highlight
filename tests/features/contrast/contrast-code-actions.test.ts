@@ -1,3 +1,4 @@
+import { fromPartial } from '@total-typescript/shoehorn'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Vscode from 'vscode'
 import type { ResolvedContrastPair } from '../../../src/features/contrast/types'
@@ -10,6 +11,7 @@ class Position {
     this.character = character
   }
 }
+
 class Range {
   public readonly end: Position
   public readonly start: Position
@@ -18,6 +20,7 @@ class Range {
     this.end = end
   }
 }
+
 class Diagnostic {
   public code: string | number | undefined
   public source: string | undefined
@@ -26,6 +29,7 @@ class Diagnostic {
     this.range = range
   }
 }
+
 class CodeAction {
   public command: unknown
   public diagnostics: readonly Diagnostic[] | undefined
@@ -46,17 +50,13 @@ interface SyncCodeActionProvider {
   ) => Vscode.CodeAction[]
 }
 
-vi.mock(
-  import('vscode'),
-  () =>
-    ({
-      CodeAction,
-      CodeActionKind: { QuickFix: 'quickfix' },
-      Diagnostic,
-      Position,
-      Range,
-    }) as unknown as Partial<typeof Vscode>,
-)
+vi.mock('vscode', () => ({
+  CodeAction,
+  CodeActionKind: { QuickFix: 'quickfix' },
+  Diagnostic,
+  Position,
+  Range,
+}))
 
 const uri = { toString: () => 'file:///colors.css' }
 const range = new Range(new Position(1, 2), new Position(1, 9))
@@ -87,21 +87,23 @@ describe('contrast diagnostic code actions', () => {
     const { createContrastCodeActionProvider } =
       await import('../../../src/features/contrast/code-actions')
     const diagnostic = new Diagnostic(range)
+
     diagnostic.code = CONTRAST_DIAGNOSTIC_CODE
     diagnostic.source = CONTRAST_DIAGNOSTIC_SOURCE
     const store = new ContrastDiagnosticStore()
+
     store.set(uri, 4, [
-      { diagnostic: diagnostic as unknown as Vscode.Diagnostic, pair },
+      { diagnostic: fromPartial<Vscode.Diagnostic>(diagnostic), pair },
     ])
 
-    const provider = createContrastCodeActionProvider(
-      store,
-    ) as unknown as SyncCodeActionProvider
+    const provider = fromPartial<SyncCodeActionProvider>(
+      createContrastCodeActionProvider(store),
+    )
     const actions = provider.provideCodeActions(
-      { uri, version: 4 } as Vscode.TextDocument,
-      range as unknown as Vscode.Range,
-      { diagnostics: [diagnostic] } as unknown as Vscode.CodeActionContext,
-      { isCancellationRequested: false } as Vscode.CancellationToken,
+      fromPartial<Vscode.TextDocument>({ uri, version: 4 }),
+      fromPartial<Vscode.Range>(range),
+      fromPartial<Vscode.CodeActionContext>({ diagnostics: [diagnostic] }),
+      fromPartial<Vscode.CancellationToken>({ isCancellationRequested: false }),
     )
 
     expect(actions).toHaveLength(4)
@@ -111,9 +113,9 @@ describe('contrast diagnostic code actions', () => {
       'Go to background color',
       'Disable contrast diagnostics',
     ])
-    expect(actions.every(action => String(action.kind) === 'quickfix')).toBe(
-      true,
-    )
+    expect(
+      actions.every(action => action.kind === ('quickfix' as unknown)),
+    ).toBe(true)
     expect(actions[0].command).toMatchObject({
       arguments: [
         {
@@ -137,47 +139,52 @@ describe('contrast diagnostic code actions', () => {
     const { createContrastCodeActionProvider } =
       await import('../../../src/features/contrast/code-actions')
     const diagnostic = new Diagnostic(range)
+
     diagnostic.code = CONTRAST_DIAGNOSTIC_CODE
     diagnostic.source = CONTRAST_DIAGNOSTIC_SOURCE
     const store = new ContrastDiagnosticStore()
+
     store.set(uri, 4, [
-      { diagnostic: diagnostic as unknown as Vscode.Diagnostic, pair },
+      { diagnostic: fromPartial<Vscode.Diagnostic>(diagnostic), pair },
     ])
-    const provider = createContrastCodeActionProvider(
-      store,
-    ) as unknown as SyncCodeActionProvider
-    const context = {
+    const provider = fromPartial<SyncCodeActionProvider>(
+      createContrastCodeActionProvider(store),
+    )
+    const context = fromPartial<Vscode.CodeActionContext>({
       diagnostics: [diagnostic],
-    } as unknown as Vscode.CodeActionContext
-    const token = { isCancellationRequested: false } as Vscode.CancellationToken
+    })
+    const token = fromPartial<Vscode.CancellationToken>({
+      isCancellationRequested: false,
+    })
 
     expect(
       provider.provideCodeActions(
-        { uri, version: 5 } as Vscode.TextDocument,
-        range as unknown as Vscode.Range,
+        fromPartial<Vscode.TextDocument>({ uri, version: 5 }),
+        fromPartial<Vscode.Range>(range),
         context,
         token,
       ),
     ).toStrictEqual([])
     const inexactRange = new Range(new Position(1, 3), new Position(1, 9))
     const inexactDiagnostic = new Diagnostic(inexactRange)
+
     inexactDiagnostic.code = CONTRAST_DIAGNOSTIC_CODE
     inexactDiagnostic.source = CONTRAST_DIAGNOSTIC_SOURCE
     expect(
       provider.provideCodeActions(
-        { uri, version: 4 } as Vscode.TextDocument,
-        inexactRange as unknown as Vscode.Range,
-        {
+        fromPartial<Vscode.TextDocument>({ uri, version: 4 }),
+        fromPartial<Vscode.Range>(inexactRange),
+        fromPartial<Vscode.CodeActionContext>({
           diagnostics: [inexactDiagnostic],
-        } as unknown as Vscode.CodeActionContext,
+        }),
         token,
       ),
     ).toStrictEqual([])
     diagnostic.source = 'TypeScript'
     expect(
       provider.provideCodeActions(
-        { uri, version: 4 } as Vscode.TextDocument,
-        range as unknown as Vscode.Range,
+        fromPartial<Vscode.TextDocument>({ uri, version: 4 }),
+        fromPartial<Vscode.Range>(range),
         context,
         token,
       ),
@@ -185,10 +192,12 @@ describe('contrast diagnostic code actions', () => {
     diagnostic.source = CONTRAST_DIAGNOSTIC_SOURCE
     expect(
       provider.provideCodeActions(
-        { uri, version: 4 } as Vscode.TextDocument,
-        range as unknown as Vscode.Range,
+        fromPartial<Vscode.TextDocument>({ uri, version: 4 }),
+        fromPartial<Vscode.Range>(range),
         context,
-        { isCancellationRequested: true } as Vscode.CancellationToken,
+        fromPartial<Vscode.CancellationToken>({
+          isCancellationRequested: true,
+        }),
       ),
     ).toStrictEqual([])
   })

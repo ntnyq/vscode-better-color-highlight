@@ -6,6 +6,7 @@ import {
   formatColorPresentation,
   type ColorPresentations,
 } from '../../shared/color/presentation'
+import { isNonEmptyString } from '../../shared/guards'
 import { config } from '../config'
 import type { CopyColorFormat } from './types'
 
@@ -21,7 +22,7 @@ export async function copyColorValue(format: CopyColorFormat, value: unknown) {
       ? value
       : await getActiveEditorColorValue(format)
 
-  if (!resolvedValue) {
+  if (!isNonEmptyString(resolvedValue)) {
     return
   }
 
@@ -39,6 +40,7 @@ async function getActiveEditorColorValue(
   format: CopyColorFormat,
 ): Promise<string | undefined> {
   const editor = window.activeTextEditor
+
   if (!editor) {
     return undefined
   }

@@ -1,3 +1,4 @@
+import { isNonEmptyString } from '../../shared/guards'
 import type { ColorDefinitionTarget } from '../definition/types'
 import type { ColorMatch, StrategyContext } from '../detection'
 import { resolveShorthandColor } from './color-functions'
@@ -52,18 +53,25 @@ function collectRangedStylusVarDefs(
   filePath: string,
 ): Map<string, RangedVariableDefinition> {
   const definitions = new Map<string, RangedVariableDefinition>()
+
   for (const match of text.matchAll(STYLUS_VAR_DEF_REGEX)) {
     const definition = getStylusVarDefinition(match)
     const rawValue = match.groups?.colonValue ?? match.groups?.equalsValue
-    if (!definition || !rawValue) {
+
+    if (!definition || !isNonEmptyString(rawValue)) {
       continue
     }
 
-    const matchStart = match.index ?? 0
+    const matchStart = match.index
     let token = definition.name
-    if (match.groups?.colonName || match[0].includes(`$${definition.name}`)) {
+
+    if (
+      isNonEmptyString(match.groups?.colonName) ||
+      match[0].includes(`$${definition.name}`)
+    ) {
       token = `$${definition.name}`
     }
+
     const relativeNameStart = match[0].indexOf(token)
     const nameStart = matchStart + relativeNameStart
     const delimiter = match[0].search(/[:=]/u)
@@ -72,6 +80,7 @@ function collectRangedStylusVarDefs(
       rawValue,
       delimiter + 1,
     )
+
     definitions.set(definition.name, {
       name: definition.name,
       value,
@@ -80,6 +89,7 @@ function collectRangedStylusVarDefs(
       valueRange,
     })
   }
+
   return definitions
 }
 
@@ -96,7 +106,9 @@ function getStylusVarDefinition(
   const rawValue = match.groups?.colonValue ?? match.groups?.equalsValue
   const value = rawValue?.trim()
 
-  return name && value ? { name, value } : null
+  return isNonEmptyString(name) && isNonEmptyString(value)
+    ? { name, value }
+    : null
 }
 
 /**
@@ -107,6 +119,7 @@ function getStylusVarDefinition(
  */
 function getExactStylusVarAlias(value: string): string | null {
   const match = value.match(/^\$?(?<name>[-\w]+)$/u)
+
   return match?.groups?.name ?? null
 }
 
@@ -119,29 +132,40 @@ function findStylusVarUsageAtOffset(
   definitions: ReadonlyMap<string, RangedVariableDefinition>,
 ): VariableUsage | null {
   const names = [...definitions.keys()]
-    .sort((a, b) => b.length - a.length)
+    .toSorted((a, b) => b.length - a.length)
     .map(name => name.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`))
     .join('|')
+
   if (!names) {
     return null
   }
 
   const regex = new RegExp(`(?<![-\\w$])\\$?(?<name>${names})(?![-\\w])`, 'gu')
+
   for (const match of text.matchAll(regex)) {
     const name = match.groups?.name
-    if (!name) {
+
+    if (!isNonEmptyString(name)) {
       continue
     }
-    const start = match.index ?? 0
+
+    const start = match.index
     const end = start + match[0].length
+
     if (offset < start || offset >= end) {
       continue
     }
+
     if (/^\s*[:=]/u.test(text.slice(end))) {
       continue
     }
-    return { name, originRange: { start, end } }
+
+    return {
+      name,
+      originRange: { start, end },
+    }
   }
+
   return null
 }
 
@@ -160,6 +184,7 @@ export async function resolveStylusVarDefinition(
 ): Promise<ColorDefinitionTarget | null> {
   const definitions = collectRangedStylusVarDefs(text, context?.filePath ?? '')
   const usage = findStylusVarUsageAtOffset(text, offset, definitions)
+
   if (!usage) {
     return null
   }
@@ -172,6 +197,7 @@ export async function resolveStylusVarDefinition(
       (await resolveDirectColor(value, context)) !== null ||
       resolveShorthandColor(value, name) !== null,
   )
+
   return definition ? toColorDefinitionTarget(usage, definition) : null
 }
 
@@ -211,25 +237,36 @@ export async function findStylusVars(
   // Phase 2: Find variable usages
   const matchableNames = [...varColors.keys()]
   const usageRegex = buildStylusVarUsageRegex(matchableNames)
+
   if (!usageRegex) {
     return []
   }
 
+  return collectStylusMatches(text, usageRegex, varColors)
+}
+
+function collectStylusMatches(
+  text: string,
+  usageRegex: RegExp,
+  varColors: Map<string, string>,
+) {
   const matches: ColorMatch[] = []
 
   for (const m of text.matchAll(usageRegex)) {
     const prefix = m.groups?.prefix ?? ''
     const fullMatch = m.groups?.full
     const name = m.groups?.name
-    if (!fullMatch || !name) {
+
+    if (!isNonEmptyString(fullMatch) || !isNonEmptyString(name)) {
       continue
     }
 
-    const start = (m.index ?? 0) + prefix.length
+    const start = m.index + prefix.length
     const end = start + fullMatch.length
 
     const color = varColors.get(name)
-    if (!color) {
+
+    if (!isNonEmptyString(color)) {
       continue
     }
 
@@ -250,10 +287,12 @@ function buildStylusVarUsageRegex(varNames: string[]): RegExp | null {
   if (varNames.length === 0) {
     return null
   }
+
   const names = varNames
-    .sort((a, b) => b.length - a.length)
+    .toSorted((a, b) => b.length - a.length)
     .map(name => name.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`))
     .join('|')
+
   return new RegExp(
     `(?<prefix>^|[^-\\w$])(?<full>\\$?(?<name>${names}))(?![-\\w])(?!(?:\\s*[:=]))`,
     'gmu',

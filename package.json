@@ -83,17 +83,18 @@
     "vscode:prepublish": "pnpm run build"
   },
   "dependencies": {
-    "@ntnyq/utils": "^0.27.1",
+    "@ntnyq/utils": "^0.27.2",
     "jsonc-parser": "^3.3.1",
     "reactive-vscode": "^1.0.2",
     "tailwindcss": "^4.3.5",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@ntnyq/linter-rules": "^0.1.0",
     "@total-typescript/shoehorn": "^0.1.2",
     "@types/node": "^26.6.12",
     "@types/vscode": "1.116.0",
-    "@vscode/test-electron": "^3.1.0",
+    "@vscode/test-electron": "^4.0.0",
     "@vscode/test-web": "^0.0.81",
     "@vscode/vsce": "^4.1.1",
     "bumpp": "^12.3.0",
@@ -101,10 +102,11 @@
     "husky": "^9.1.7",
     "nano-staged": "^1.0.2",
     "npm-run-all2": "^9.1.0",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
-    "tsdown": "^0.23.10",
-    "typescript": "^7.0.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "tsdown": "^0.23.13",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "vscode-ext-gen": "^1.6.0"
   },
@@ -496,7 +498,7 @@
   "engines": {
     "vscode": "^1.116.0"
   },
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.31.0",
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true,

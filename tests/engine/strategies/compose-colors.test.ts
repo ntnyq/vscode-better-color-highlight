@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { findComposeArgbHexColors } from '../../../src/engine/strategies/compose-colors'
 import { findHexRGBA } from '../../../src/engine/strategies/hex'
 
-describe(findComposeArgbHexColors, () => {
+describe('findComposeArgbHexColors', () => {
   it('resolves a complete Compose packed ARGB constructor', () => {
     const text = 'val brand = Color(0x80FF0000)'
 

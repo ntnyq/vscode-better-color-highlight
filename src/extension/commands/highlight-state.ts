@@ -1,6 +1,7 @@
 import { isString } from '@ntnyq/utils'
 import { window } from 'vscode'
 import { getHighlightState } from '../../features/highlight/state'
+import { isNonEmptyString } from '../../shared/guards'
 
 /**
  * Read the latest highlight state for a supplied URI or the active editor.
@@ -14,5 +15,6 @@ export function getDocumentHighlightState(value: unknown) {
   }
 
   const uri = window.activeTextEditor?.document.uri.toString()
-  return uri ? getHighlightState(uri) : undefined
+
+  return isNonEmptyString(uri) ? getHighlightState(uri) : undefined
 }

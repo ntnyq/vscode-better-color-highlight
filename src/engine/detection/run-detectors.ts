@@ -1,3 +1,5 @@
+import { isCancelled } from '../../shared/guards'
+import { visitInOrder } from '../../shared/sequential'
 import type { ColorDetector, ColorMatch, StrategyContext } from './'
 import { arbitrateColorMatches } from './color-match'
 
@@ -50,29 +52,43 @@ export async function runColorDetectors({
 }: RunColorDetectorsOptions): Promise<ColorMatch[]> {
   if (context.signal) {
     const matches: ColorMatch[] = []
-    for (const detector of detectors) {
-      if (context.signal.isCancellationRequested) {
+
+    const detectorResult = await visitInOrder(detectors, async detector => {
+      if (isCancelled(context.signal)) {
         return []
       }
+
       const detectorName = detector.name || 'anonymous'
+
       try {
         const result = await detector(text, context)
-        if (context.signal.isCancellationRequested) {
+
+        if (isCancelled(context.signal)) {
           return []
         }
+
         onDetectorResult?.(detectorName, result)
+
         for (const match of result) {
           matches.push(match)
         }
       } catch (error) {
-        if (context.signal.isCancellationRequested) {
+        if (isCancelled(context.signal)) {
           return []
         }
+
         onDetectorError?.(
           `Color detector "${detectorName}" failed: ${String(error)}`,
         )
       }
+
+      return undefined
+    })
+
+    if (detectorResult !== undefined) {
+      return detectorResult
     }
+
     return arbitrateColorMatches(matches)
   }
 
@@ -82,12 +98,15 @@ export async function runColorDetectors({
 
       try {
         const matches = await detector(text, context)
+
         onDetectorResult?.(detectorName, matches)
+
         return matches
       } catch (error) {
         onDetectorError?.(
           `Color detector "${detectorName}" failed: ${String(error)}`,
         )
+
         return []
       }
     }),

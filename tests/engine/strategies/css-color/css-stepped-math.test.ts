@@ -5,6 +5,7 @@ import {
   formatCssColor,
   parseCssColorExpression,
 } from '../../../../src/engine/strategies/css-color/parser'
+import { requireValue } from '../../../require-value'
 
 const CHANNELS = new Map([
   ['r', 125],
@@ -64,6 +65,7 @@ describe('static CSS stepped calculations', () => {
     ['rem(200grad, .4turn)', 36, 'angle'],
   ])('retains the type of %s', (source, value, unit) => {
     const result = evaluateColorCalc(source, CHANNELS)
+
     expect(result?.unit).toBe(unit)
     expect(result?.value).toBeCloseTo(value, 12)
   })
@@ -129,6 +131,7 @@ describe('static CSS stepped calculations', () => {
     'shares depth, token, and character limits with %s()',
     name => {
       const source = `${`${name}(`.repeat(32)}1${', 2)'.repeat(32)}`
+
       expect(evaluateColorCalc(source, CHANNELS)).not.toBeNull()
       expect(evaluateColorCalc(`calc(${source})`, CHANNELS)).toBeNull()
       expect(
@@ -153,7 +156,8 @@ describe('static CSS stepped calculations', () => {
     ['color-mix(in srgb, red round(1.15%, .1%), blue)', 'rgb(3, 0, 252)'],
   ])('owns the complete expression %s', (source, color) => {
     const parsed = parseCssColorExpression(source)
-    expect(parsed && formatCssColor(parsed)).toBe(color)
+
+    expect(formatCssColor(requireValue(parsed))).toBe(color)
     expect(findColorFunctions(source)).toStrictEqual([
       { start: 0, end: source.length, color },
     ])

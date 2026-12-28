@@ -218,9 +218,10 @@ function createPainter(
 
     previous = nativeMatches
     style = nextStyle
-    view.render((editor, cache) => {
-      const dotCount = applyDecorations(editor, cache, groups, {
+    view.render((editors, cache) => {
+      const dotCount = applyDecorations({ doc, editors }, cache, groups, {
         nativeMatches,
+        matchCount,
         markerType,
         markRuler,
         debug,
