@@ -15,6 +15,9 @@ assets live in `res/`; generated extension metadata is in `src/meta.ts`.
 
 Use `pnpm` for all package tasks.
 
+- `pnpm generate:meta`: refresh `src/meta.ts` and the command and configuration
+  references in `docs/reference/` and `docs/zh/reference/` from `package.json`
+  and `scripts/docs-zh.ts`.
 - `pnpm dev`: run `tsdown` in watch mode for local extension development.
 - `pnpm build`: bundle the extension into `dist/`.
 - `pnpm test`: run unit/snapshot tests, build, then run headless Chromium Web tests.

@@ -27,7 +27,8 @@ OIDC publication and migrating any other consumers of that token.
 
 1. Update `docs/release-notes-next.md` with the behavior changes and boundaries.
 2. Run `pnpm release:version --release <version> --yes`. This updates the version,
-   regenerates extension metadata and builds both runtime entries. It does not
+   regenerates extension metadata and the command and configuration references,
+   then builds both runtime entries. It does not
    commit, create a tag, or push.
 3. Run `pnpm release:check`. This checks formatting, lint, types, unit/snapshot
    tests, desktop and Chromium Web hosts, and an installed VSIX. Linux needs a
