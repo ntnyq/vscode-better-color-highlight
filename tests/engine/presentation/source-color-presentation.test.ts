@@ -59,6 +59,22 @@ describe('source color presentation', () => {
     ).toBe('new UnityEngine.Color32(64, 128, 192, 154)')
   })
 
+  it.each(['#12345', '#1234567', '#fa0z00', 'abcdef'])(
+    'rejects invalid Android XML colors %s',
+    sourceText => {
+      expect(
+        resolveColorSourceKind({
+          languageId: 'xml',
+          filePath: 'file:///app/res/values/colors.xml',
+          sourceText,
+        }),
+      ).toBeUndefined()
+      expect(
+        formatColorForSourceWithAlphaDelta(-0.1, sourceText, 'android-xml-hex'),
+      ).toBeNull()
+    },
+  )
+
   it('formats Android XML colors in alpha-first byte order', () => {
     expect(
       formatColorForSource(
@@ -85,6 +101,17 @@ describe('source color presentation', () => {
         'compose-argb-hex',
       ),
     ).toBe('Color(0x80FF0000)')
+  })
+
+  it('preserves Compose prefixes and skips malformed packed sources', () => {
+    const color = { a: 1, b: 0, g: 0, r: 255 }
+
+    expect(
+      formatColorForSource(color, 'Color(0XFFAABBCCUL)', 'compose-argb-hex'),
+    ).toBe('Color(0XFFFF0000UL)')
+    expect(
+      formatColorForSource(color, 'Color(dynamic)', 'compose-argb-hex'),
+    ).toBeNull()
   })
 
   it('delegates Dart constructors through the same presentation seam', () => {

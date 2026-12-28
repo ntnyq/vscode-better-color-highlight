@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { findJsonDesignTokens } from '../../../../src/engine/strategies/design-tokens/json-strategy'
 
 describe('findJsonDesignTokens', () => {
+  it('respects disabled named colors without losing HWB token values', () => {
+    expect(
+      findJsonDesignTokens('{"value":"red","other":{"value":"hwb(0 0% 0%)"}}', {
+        languageId: 'json',
+        namedColorMatchMode: 'never',
+      }),
+    ).toMatchObject([{ color: 'rgb(255, 0, 0)', start: 33 }])
+  })
+
   it('finds DTCG group root tokens', () => {
     const text = JSON.stringify({
       brand: {

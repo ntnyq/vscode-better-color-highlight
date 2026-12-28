@@ -70,7 +70,7 @@ export function resolveDtcgColor(value: unknown): string | null {
   const components = value.components
   const rgb = convertComponents(value.colorSpace, components)
 
-  return rgb ? rgbString(...rgb, alpha) : null
+  return rgb?.every(Number.isFinite) === true ? rgbString(...rgb, alpha) : null
 }
 
 /**

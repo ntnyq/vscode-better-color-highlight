@@ -10,6 +10,7 @@ import type {
 import { shouldProcessLanguage } from '../../engine/detection/registry'
 import { runColorDetectors } from '../../engine/detection/run-detectors'
 import { isArgbSourceKind } from '../../engine/presentation/source-color'
+import { isNumericHex } from '../../extension/commands/source-format'
 import type { NestedScopedConfigs } from '../../meta'
 import {
   getColorPresentations,
@@ -461,7 +462,10 @@ function formatPresentationRow(
     action('copy', `Copy ${label}`, COPY_COMMANDS[format], value),
   ]
 
-  if (canReplaceColor(hover)) {
+  if (
+    canReplaceColor(hover) &&
+    (format === 'hex' || !isNumericHex(hover.originalText))
+  ) {
     actions.push(
       action('replace', `Replace with ${label}`, REPLACE_COMMANDS[format], {
         originalText: hover.originalText,

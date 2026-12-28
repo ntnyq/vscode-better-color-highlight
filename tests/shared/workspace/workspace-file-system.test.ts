@@ -116,6 +116,19 @@ describe('workspace file system path helpers', () => {
     )
   })
 
+  it('resolves parent segments before passing relative globs to the search provider', () => {
+    expect(
+      resolveWorkspaceGlob('../themes/**/*.css', 'file:///repo/src/app.css'),
+    ).toStrictEqual({
+      basePath: 'file:///repo',
+      pattern: 'themes/**/*.css',
+    })
+    expect(resolveWorkspaceGlob('./*.css', '/repo/app.css')).toStrictEqual({
+      basePath: '/repo',
+      pattern: '*.css',
+    })
+  })
+
   it.each([
     ['/*.css', '/'],
     [String.raw`C:\*.css`, 'C:/'],

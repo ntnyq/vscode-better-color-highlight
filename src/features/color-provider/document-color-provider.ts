@@ -17,7 +17,10 @@ import {
   formatColorForSource,
   resolveColorSourceKind,
 } from '../../engine/presentation/source-color'
-import { preserveHexStyle } from '../../extension/commands/source-format'
+import {
+  isNumericHex,
+  preserveHexStyle,
+} from '../../extension/commands/source-format'
 import { config } from '../../extension/config'
 import {
   formatColorPresentation,
@@ -239,7 +242,7 @@ export function provideColorPresentations(
     useARGB: config.useARGB,
   })
 
-  if (/^0x[\da-f]{6}(?:[\da-f]{2})?$/iu.test(sourceText)) {
+  if (isNumericHex(sourceText)) {
     return [
       createColorPresentation(
         preserveHexStyle(presentations.hex, sourceText),

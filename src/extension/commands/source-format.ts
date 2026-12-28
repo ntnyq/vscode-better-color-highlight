@@ -1,6 +1,10 @@
 import { isNonEmptyString } from '../../shared/guards'
 import type { CopyColorFormat } from './types'
 
+export function isNumericHex(text: string): boolean {
+  return /^0x[\da-f]{6}(?:[\da-f]{2})?$/iu.test(text)
+}
+
 /**
  * Choose an output format for alpha adjustment from the original source text.
  *

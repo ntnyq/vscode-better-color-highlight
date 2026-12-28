@@ -10,7 +10,6 @@ import {
   findAndroidColors,
   findSwiftColors,
   findUnityColors,
-  findHwb,
   findJsonDesignTokens,
   findNamedColors,
   findRgbNoFunction,
@@ -113,7 +112,6 @@ function getDirectColorStrategies(
   return [
     config.useARGB ? findHexARGB : findHexRGBA,
     findColorFunctions,
-    findHwb,
     findTailwindThemeColors,
   ]
 }
@@ -127,8 +125,7 @@ function getDirectColorStrategies(
  *
  * Default non-JSON strategies:
  * - hex detection (RGBA or ARGB mode based on config)
- * - color functions (rgb, hsl, lch, oklch, lab, oklab)
- * - hwb
+ * - color functions (rgb, hsl, hwb, lch, oklch, lab, oklab)
  *
  * JSON/JSONC strategies:
  * - JSON design-token detection when designTokenJsonMode is not off
@@ -197,7 +194,7 @@ function selectStrategies(
   // Named colors: for style languages or when explicitly enabled
   const isStyleLang = STYLE_LANGUAGES.has(languageId)
 
-  if (enableNamedColors(config, isStyleLang)) {
+  if (enableNamedColors(config, isStyleLang, isJsonLang)) {
     strategies.push(findNamedColors)
   }
 
@@ -246,9 +243,12 @@ function isStylus(languageId: string) {
 function enableNamedColors(
   config: StrategyRegistryConfig,
   isStyleLang: boolean,
+  isJsonLang: boolean,
 ) {
   return (
-    config.namedColorMatchMode !== 'never' && (isStyleLang || config.matchWords)
+    !isJsonLang &&
+    config.namedColorMatchMode !== 'never' &&
+    (isStyleLang || config.matchWords)
   )
 }
 

@@ -492,6 +492,22 @@ describe('useCommands', () => {
     expect(replace).toHaveBeenCalledWith(expect.any(Object), 'rgb(255, 0, 0)')
   })
 
+  it('rejects CSS function replacements for numeric literals', async () => {
+    vi.resetModules()
+    replace.mockClear()
+    sourceText = '0xFF0000'
+    const { useCommands } = await import('../../src/extension/commands')
+
+    useCommands()
+    await registeredCommands.get('color-highlight.replaceColorAsRgb')?.({
+      originalText: sourceText,
+      range: { start: 0, end: sourceText.length },
+      uri: 'file:///tmp/example.css',
+      value: 'rgb(255, 0, 0)',
+    })
+    expect(replace).not.toHaveBeenCalled()
+  })
+
   it('rejects edits with malformed offsets, source lengths, or alpha deltas', async () => {
     vi.resetModules()
     replace.mockClear()

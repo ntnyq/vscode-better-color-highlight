@@ -63,6 +63,17 @@ function referenceOptions(text: string, source: string, languageId = 'css') {
 }
 
 describe('color reference chains', () => {
+  it('limits numeric hex replacements to hex while keeping all copy actions', async () => {
+    const hover = await getColorHover(
+      referenceOptions('0XFFAABB', '0XFFAABB', 'typescript'),
+    )
+    const markdown = buildColorHoverMarkdown(hover!)
+
+    expect(markdown).toContain('replaceColorAsHex')
+    expect(markdown).toContain('copyColorAsRgb')
+    expect(markdown).not.toMatch(/replaceColorAs(?:Rgb|Hsl|Oklch)/u)
+  })
+
   it('follows the winning CSS declarations and reuses the scan at other offsets', async () => {
     const text = [
       ':root {',

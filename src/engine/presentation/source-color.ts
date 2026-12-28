@@ -15,7 +15,7 @@ import { isAndroidResourceXml } from './source-context'
 /**
  * Whole-value HEX check for an Android XML color selected for editing.
  */
-const ANDROID_XML_HEX_REGEX = /^#[a-f\d]{3,4}(?:[a-f\d]{2}){0,2}$/iu
+const ANDROID_XML_HEX_REGEX = /^#(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8})$/iu
 
 /**
  * Capture the packed ARGB literal inside a Kotlin Compose Color call.
@@ -166,7 +166,9 @@ export function formatColorForSource(
       return parseUnityColor(sourceText)?.format(color) ?? null
     }
     case 'android-xml-hex': {
-      return formatAndroidXmlHex(color, sourceText)
+      return ANDROID_XML_HEX_REGEX.test(sourceText)
+        ? formatAndroidXmlHex(color, sourceText)
+        : null
     }
     case 'compose-argb-hex': {
       return formatComposeArgbHex(color, sourceText)
@@ -259,7 +261,10 @@ function parsePackedArgbSource(
 ): RgbaColor | null {
   let hex: string | undefined
 
-  if (sourceKind === 'android-xml-hex') {
+  if (
+    sourceKind === 'android-xml-hex' &&
+    ANDROID_XML_HEX_REGEX.test(sourceText)
+  ) {
     hex = sourceText
   } else if (sourceKind === 'compose-argb-hex') {
     hex = sourceText.match(COMPOSE_ARGB_HEX_REGEX)?.groups?.hex
@@ -287,9 +292,22 @@ function formatAndroidXmlHex(color: RgbaColor, sourceText: string): string {
 /**
  * Format a Compose Color constructor with packed ARGB channels.
  */
-function formatComposeArgbHex(color: RgbaColor, sourceText: string): string {
-  const sourceHex = sourceText.match(COMPOSE_ARGB_HEX_REGEX)?.groups?.hex ?? ''
-  const hex = formatArgbHex(color, '0x', true, sourceHex)
+function formatComposeArgbHex(
+  color: RgbaColor,
+  sourceText: string,
+): string | null {
+  const sourceHex = sourceText.match(COMPOSE_ARGB_HEX_REGEX)?.groups?.hex
+
+  if (!isNonEmptyString(sourceHex)) {
+    return null
+  }
+
+  const hex = formatArgbHex(
+    color,
+    sourceHex.startsWith('0X') ? '0X' : '0x',
+    true,
+    sourceHex,
+  )
 
   return sourceText.replace(sourceHex, hex)
 }
@@ -299,7 +317,7 @@ function formatComposeArgbHex(color: RgbaColor, sourceText: string): string {
  */
 function formatArgbHex(
   color: RgbaColor,
-  prefix: '#' | '0x',
+  prefix: '#' | '0x' | '0X',
   includeAlpha: boolean,
   sourceText: string,
 ): string {

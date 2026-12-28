@@ -3,7 +3,6 @@
   "languageId": "jsonc",
   "strategyNames": [
     "findJsonDesignTokens",
-    "findNamedColors",
     "findAnsiSgrColors"
   ],
   "matches": [

@@ -16,15 +16,6 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Parse a percentage value string (e.g. "50%") to a number.
- * @param value - The string to parse
- * @returns The parsed number (50% -> 0.5)
- */
-function parsePercent(value: string): number {
-  return value.endsWith('%') ? Number(value.slice(0, -1)) / 100 : Number(value)
-}
-
-/**
  * Convert degrees to radians.
  * @param deg - Angle in degrees
  * @returns Angle in radians
@@ -42,95 +33,39 @@ function degToRad(deg: number): number {
 export function hexToRgb(
   hex: string,
 ): { r: number; g: number; b: number; a?: number } | null {
-  const clean = hex.replace(/^(?:#|0x)/iu, '')
+  return parseHex(hex, false)
+}
 
-  let r: number
-  let g: number
-  let b: number
-  let a: number | undefined
+/** Parse packed hexadecimal channels with alpha before RGB when present. */
+export function hexARGBToRgb(hex: string) {
+  return parseHex(hex, true)
+}
 
-  switch (clean.length) {
-    case 3: {
-      r = Number.parseInt(`${clean[0]}${clean[0]}`, 16)
-      g = Number.parseInt(`${clean[1]}${clean[1]}`, 16)
-      b = Number.parseInt(`${clean[2]}${clean[2]}`, 16)
-      break
-    }
-    case 4: {
-      r = Number.parseInt(`${clean[0]}${clean[0]}`, 16)
-      g = Number.parseInt(`${clean[1]}${clean[1]}`, 16)
-      b = Number.parseInt(`${clean[2]}${clean[2]}`, 16)
-      a = Number.parseInt(`${clean[3]}${clean[3]}`, 16) / 255
-      break
-    }
-    case 6: {
-      r = Number.parseInt(clean.slice(0, 2), 16)
-      g = Number.parseInt(clean.slice(2, 4), 16)
-      b = Number.parseInt(clean.slice(4, 6), 16)
-      break
-    }
-    case 8: {
-      r = Number.parseInt(clean.slice(0, 2), 16)
-      g = Number.parseInt(clean.slice(2, 4), 16)
-      b = Number.parseInt(clean.slice(4, 6), 16)
-      a = Number.parseInt(clean.slice(6, 8), 16) / 255
-      break
-    }
-    default: {
-      return null
-    }
+function parseHex(hex: string, alphaFirst: boolean) {
+  const digits = hex.replace(/^(?:#|0x)/iu, '')
+
+  if (!/^(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8})$/iu.test(digits)) {
+    return null
+  }
+
+  const width = digits.length <= 4 ? 1 : 2
+  const hasAlpha = digits.length === 4 * width
+  const start = alphaFirst && hasAlpha ? 1 : 0
+
+  function byte(index: number) {
+    const offset = index * width
+
+    return width === 1
+      ? Number.parseInt(digits[offset], 16) * 17
+      : Number.parseInt(digits.slice(offset, offset + 2), 16)
   }
 
   return {
-    r: clamp(r, 0, 255),
-    g: clamp(g, 0, 255),
-    b: clamp(b, 0, 255),
-    ...(a === undefined ? {} : { a: clamp(a, 0, 1) }),
+    r: byte(start),
+    g: byte(start + 1),
+    b: byte(start + 2),
+    ...(hasAlpha ? { a: byte(alphaFirst ? 0 : 3) / 255 } : {}),
   }
-}
-
-/**
- * Parse a hex color string in ARGB mode.
- * For 8-digit hex: first 2 digits = alpha, last 6 = RGB.
- * For 4-digit hex: first digit = alpha, last 3 = RGB.
- * Falls back to hexToRgb for non-alpha hex strings.
- * @param hex - The hex color string to parse
- * @returns An object with r, g, b (and optional a) values, or null if invalid
- */
-export function hexARGBToRgb(
-  hex: string,
-): { r: number; g: number; b: number; a?: number } | null {
-  const clean = hex.replace(/^(?:#|0x)/iu, '')
-
-  if (clean.length === 4) {
-    const a = Number.parseInt(`${clean[0]}${clean[0]}`, 16) / 255
-    const r = Number.parseInt(`${clean[1]}${clean[1]}`, 16)
-    const g = Number.parseInt(`${clean[2]}${clean[2]}`, 16)
-    const b = Number.parseInt(`${clean[3]}${clean[3]}`, 16)
-
-    return {
-      r: clamp(r, 0, 255),
-      g: clamp(g, 0, 255),
-      b: clamp(b, 0, 255),
-      a: clamp(a, 0, 1),
-    }
-  }
-
-  if (clean.length === 8) {
-    const a = Number.parseInt(clean.slice(0, 2), 16) / 255
-    const r = Number.parseInt(clean.slice(2, 4), 16)
-    const g = Number.parseInt(clean.slice(4, 6), 16)
-    const b = Number.parseInt(clean.slice(6, 8), 16)
-
-    return {
-      r: clamp(r, 0, 255),
-      g: clamp(g, 0, 255),
-      b: clamp(b, 0, 255),
-      a: clamp(a, 0, 1),
-    }
-  }
-
-  return hexToRgb(hex)
 }
 
 /**
@@ -524,6 +459,10 @@ const REC2020_TO_XYZ: Matrix3x3 = [
   [0, 0.02807269, 1.06098506],
 ]
 
+function normalizedByte(channel: number) {
+  return clamp(Math.round(channel * 255), 0, 255)
+}
+
 /**
  * Convert CSS color() space values to sRGB.
  * Supports the common CSS Color 4 spaces that can be normalized reliably.
@@ -542,7 +481,7 @@ export function colorSpaceToRgb(
 ): [number, number, number] | [null, null, null] {
   switch (space.toLowerCase()) {
     case 'srgb': {
-      return convertWideGamut(c1, c2, c3)
+      return mapChannels([c1, c2, c3], normalizedByte)
     }
     case 'srgb-linear': {
       return xyzD65ToRgb(...multiplyMatrixAndVector(SRGB_TO_XYZ, [c1, c2, c3]))
@@ -596,20 +535,6 @@ export function colorSpaceToRgb(
   }
 }
 
-function convertWideGamut(
-  c1: number,
-  c2: number,
-  c3: number,
-): [number, number, number] | [null, null, null] {
-  return xyzD65ToRgb(
-    ...multiplyMatrixAndVector(SRGB_TO_XYZ, [
-      srgbToLinear(c1),
-      srgbToLinear(c2),
-      srgbToLinear(c3),
-    ]),
-  )
-}
-
 /**
  * Format RGB values as a CSS color string.
  * Uses rgba() if alpha is provided and < 1, otherwise rgb().
@@ -650,4 +575,3 @@ export function rgbString(
  * @param value - The string to parse
  * @returns The raw number value
  */
-export { parsePercent }

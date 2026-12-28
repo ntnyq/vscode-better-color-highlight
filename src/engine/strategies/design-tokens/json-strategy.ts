@@ -2,7 +2,6 @@ import { isNonEmptyString } from '../../../shared/guards'
 import type { ColorMatch, StrategyContext } from '../../detection'
 import { findColorFunctions } from '../color-functions'
 import { findHexARGB, findHexRGBA } from '../hex'
-import { findHwb } from '../hwb'
 import { findNamedColors } from '../named-colors'
 import { resolveDesignTokenColors } from './external-loader'
 import { parseJsonDesignTokenDocument } from './json-document'
@@ -392,8 +391,9 @@ function findWholeStringColor(
   return [
     ...findHex(value, context),
     ...findColorFunctions(value),
-    ...findHwb(value),
-    ...findNamedColors(value, namedColorContext),
+    ...(context?.namedColorMatchMode === 'never'
+      ? []
+      : findNamedColors(value, namedColorContext)),
   ]
     .filter(match => match.start === 0 && match.end === value.length)
     .map(match => ({

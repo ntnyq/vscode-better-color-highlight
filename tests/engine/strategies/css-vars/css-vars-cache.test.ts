@@ -79,6 +79,32 @@ describe('css variable source cache', () => {
     ])
   })
 
+  it('skips the requesting stylesheet and keeps the first spelling of each source', async () => {
+    resetTestState()
+    const { loadCssVarSourceDeclarations } = await importCssVarSources()
+
+    setFile('/repo/entry.css', ':root { --brand: red; }')
+    setFile('/repo/theme.css', ':root { --brand: blue; }')
+    setFile('file:///repo/theme.css', ':root { --brand: blue; }')
+    setFile('/repo/custom.css', ':root { --brand: green; }')
+    const declarations = await loadCssVarSourceDeclarations({
+      filePath: 'file:///repo/entry.css',
+      paths: [
+        '/repo/entry.css',
+        '/repo/theme.css',
+        '/repo/custom.css',
+        'theme.css',
+      ],
+      trustedSelectors: [':root'],
+    })
+
+    expect(declarations.map(item => item.value)).toStrictEqual([
+      'blue',
+      'green',
+    ])
+    expect(readFileMock).toHaveBeenCalledTimes(2)
+  })
+
   it('reuses cached file text until mtime or size changes', async () => {
     resetTestState()
     const { loadCssVarSourceDeclarations } = await importCssVarSources()

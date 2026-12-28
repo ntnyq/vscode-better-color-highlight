@@ -1,7 +1,7 @@
 import { isDartColorSource } from '../../engine/strategies/dart-colors'
 import { replaceActiveEditorRange } from './editor-range'
 import { getReplaceColorPayload } from './payloads'
-import { preserveHexStyle } from './source-format'
+import { isNumericHex, preserveHexStyle } from './source-format'
 import type { CopyColorFormat } from './types'
 
 /**
@@ -16,7 +16,12 @@ export async function replaceColorValue(
 ) {
   const payload = getReplaceColorPayload(value)
 
-  if (!payload) {
+  if (
+    !payload ||
+    (isNumericHex(payload.originalText) &&
+      (format !== 'hex' ||
+        !/^#[\da-f]{6}(?:[\da-f]{2})?$/iu.test(payload.value)))
+  ) {
     return
   }
 

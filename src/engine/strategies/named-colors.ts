@@ -1,5 +1,6 @@
 import { rgbString } from '../../shared/color'
 import { NAMED_COLORS } from '../../shared/constants'
+import { nextCssIndex } from '../../shared/css/syntax'
 import type { ColorMatch, StrategyContext } from '../detection'
 import {
   findDartColorComponentNameStarts,
@@ -11,11 +12,6 @@ import {
  * The first capture holds the preceding delimiter and the second the name.
  */
 const NAMED_COLOR_REGEX = buildNamedColorRegex()
-
-/**
- * Shared empty set for languages without Dart constructor labels.
- */
-const EMPTY_DART_COLOR_COMPONENT_NAME_STARTS: ReadonlySet<number> = new Set()
 
 /**
  * CSS-like language IDs where named colors should be restricted to values.
@@ -60,10 +56,7 @@ export function findNamedColors(
   context?: StrategyContext,
 ): ColorMatch[] {
   const matches: ColorMatch[] = []
-  const dartColorComponentNameStarts =
-    context?.languageId === 'dart'
-      ? findDartColorComponentNameStarts(text)
-      : EMPTY_DART_COLOR_COMPONENT_NAME_STARTS
+  const allowed = createKeywordFilter(text, context?.languageId)
 
   for (const m of text.matchAll(NAMED_COLOR_REGEX)) {
     const prefix = m.at(1) ?? ''
@@ -84,14 +77,7 @@ export function findNamedColors(
       continue
     }
 
-    if (
-      !isNamedColorAllowed(text, {
-        start,
-        end,
-        context,
-        dartColorComponentNameStarts,
-      })
-    ) {
+    if (!allowed(start, end)) {
       continue
     }
 
@@ -103,145 +89,85 @@ export function findNamedColors(
   return matches
 }
 
-/**
- * Check whether a named color match is allowed in its source context.
- *
- * @param text - The full document text
- * @param start - The start offset of the named color
- * @param end - Exclusive end of the candidate keyword
- * @param context - Optional strategy context with language and matching mode
- * @param dartColorComponentNameStarts - Offsets of Dart argument labels to skip
- * @returns Whether the named color should be reported
- */
-function isNamedColorAllowed(
-  text: string,
-  {
-    start,
-    end,
-    context,
-    dartColorComponentNameStarts = EMPTY_DART_COLOR_COMPONENT_NAME_STARTS,
-  }: {
-    start: number
-    end: number
-    context?: StrategyContext
-    dartColorComponentNameStarts?: ReadonlySet<number>
-  },
-): boolean {
-  if (
-    context?.languageId === 'dart' &&
-    isDartColorSyntaxNameAt(text, start, end, dartColorComponentNameStarts)
-  ) {
-    return false
+function createKeywordFilter(text: string, languageId = '') {
+  if (languageId === 'dart') {
+    const labels = findDartColorComponentNameStarts(text)
+
+    return (start: number, end: number) =>
+      !isDartColorSyntaxNameAt(text, start, end, labels)
   }
 
-  const isCssLike = context && CSS_LIKE_LANGUAGES.has(context.languageId)
-  const isStylusLike = context && STYLUS_LIKE_LANGUAGES.has(context.languageId)
-  const isStyleLike = isCssLike === true || isStylusLike
+  const stylus = STYLUS_LIKE_LANGUAGES.has(languageId)
 
-  if (matchesAllWords(context, isStyleLike)) {
-    return true
+  if (!stylus && !CSS_LIKE_LANGUAGES.has(languageId)) {
+    return () => true
   }
 
-  if (isStyleLike !== true) {
-    return true
-  }
+  // Variable resolvers also pass standalone keywords without a declaration.
+  const trimmed = text.trim()
+  const inValue = createDeclarationFilter(text, languageId, stylus)
 
-  return matchesStyleValue(text, start, end, context)
-}
-
-function matchesStyleValue(
-  text: string,
-  start: number,
-  end: number,
-  context: StrategyContext,
-): boolean {
-  return (
-    isStandaloneNamedColorValue(text, start, end) ||
-    isInStyleDeclarationValue(text, start, context.languageId)
-  )
-}
-
-function matchesAllWords(
-  context: StrategyContext | undefined,
-  isStyleLike: boolean | undefined,
-) {
-  return context?.namedColorMatchMode === 'always' && isStyleLike !== true
+  return (start: number, end: number) =>
+    end - start === trimmed.length || inValue(start)
 }
 
 /**
- * Check whether the candidate is the whole input value.
- *
- * CSS variable resolvers pass standalone declaration values through named-color
- * detection, so those values must still work when CSS syntax filtering applies.
- *
- * @param text - The full text being scanned
- * @param start - The start offset of the candidate named color
- * @param end - The end offset of the candidate named color
- * @returns Whether the candidate is the only non-whitespace input
+ * Candidates arrive in source order. Scan each declaration head once and
+ * ignore keywords and delimiters inside comments and quoted strings.
  */
-function isStandaloneNamedColorValue(
+function createDeclarationFilter(
   text: string,
-  start: number,
-  end: number,
-): boolean {
-  return text.slice(0, start).trim() === '' && text.slice(end).trim() === ''
-}
-
-/**
- * Check whether an offset is inside a style-language declaration value.
- *
- * @param text - The full document text
- * @param start - The start offset of the candidate named color
- * @param languageId - The current style language ID
- * @returns Whether the candidate is in a declaration value segment
- */
-function isInStyleDeclarationValue(
-  text: string,
-  start: number,
   languageId: string,
-): boolean {
-  if (STYLUS_LIKE_LANGUAGES.has(languageId)) {
-    return isInStylusDeclarationValue(text, start)
+  stylus: boolean,
+) {
+  const boundary = stylus || languageId === 'sass' ? /[{};\r\n]/u : /[{};]/u
+  let cursor = 0
+  let headStart = 0
+  const separator = stylus ? /[=:\s]/u : /:/u
+  const declaration = stylus
+    ? /^\s*\$?[-_a-z][-\w]*\s*(?:[=:]|\s)$/iu
+    : CSS_DECLARATION_HEAD_REGEX
+  let inValue: boolean | undefined
+  let hasHead = false
+
+  return (start: number) => {
+    while (cursor < start) {
+      const next = skipTrivia(text, cursor, languageId)
+
+      if (next > cursor) {
+        cursor = next
+        continue
+      }
+
+      const char = text[cursor++]
+
+      if (boundary.test(char)) {
+        headStart = cursor
+        inValue = undefined
+        hasHead = false
+      } else if (inValue === undefined) {
+        if (hasHead && separator.test(char)) {
+          inValue = declaration.test(
+            stripCssComments(text.slice(headStart, cursor)),
+          )
+        }
+
+        hasHead ||= !/\s/u.test(char)
+      }
+    }
+
+    return cursor === start && inValue === true
+  }
+}
+
+function skipTrivia(text: string, cursor: number, languageId: string) {
+  if (languageId !== 'css' && text.startsWith('//', cursor)) {
+    const lineEnd = text.indexOf('\n', cursor + 2)
+
+    return lineEnd < 0 ? text.length : lineEnd
   }
 
-  return isInCssDeclarationValue(text, start)
-}
-
-/**
- * Check whether an offset is inside a CSS declaration value.
- *
- * @param text - The full document text
- * @param start - The start offset of the candidate named color
- * @returns Whether the candidate is in a declaration value segment
- */
-function isInCssDeclarationValue(text: string, start: number): boolean {
-  const boundary = Math.max(
-    text.lastIndexOf('{', start),
-    text.lastIndexOf('}', start),
-    text.lastIndexOf(';', start),
-  )
-  const declarationSegment = text.slice(boundary + 1, start)
-
-  return CSS_DECLARATION_HEAD_REGEX.test(stripCssComments(declarationSegment))
-}
-
-/**
- * Check whether an offset is inside a Stylus property value.
- *
- * @param text - The full document text
- * @param start - The start offset of the candidate named color
- * @returns Whether the candidate is after a property name on the same line
- */
-function isInStylusDeclarationValue(text: string, start: number): boolean {
-  const lineStart = Math.max(
-    text.lastIndexOf('\n', start),
-    text.lastIndexOf('\r', start),
-  )
-  const declarationSegment = text.slice(lineStart + 1, start)
-
-  return /^\s*(?:\$?[-_a-z][-\w]*\s*(?:=|:)\s*|[-_a-z][-\w]*\s+)$/iu.test(
-    stripCssComments(declarationSegment),
-  )
+  return nextCssIndex(text, cursor, text.length)
 }
 
 /**

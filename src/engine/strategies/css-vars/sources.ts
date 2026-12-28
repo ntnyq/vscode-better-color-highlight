@@ -3,6 +3,7 @@ import { visitInOrder } from '../../../shared/sequential'
 import {
   extnameWorkspacePath,
   findWorkspaceFiles,
+  getWorkspacePathIdentity,
   isAbsoluteWorkspacePath,
   isWorkspaceGlob,
   readWorkspaceFile,
@@ -182,7 +183,7 @@ async function collectCssVarSourceFilePaths(
   options: LoadCssVarSourceDeclarationsOptions,
 ): Promise<string[]> {
   const filePaths: string[] = []
-  const seen = new Set<string>()
+  const seen = new Set([getWorkspacePathIdentity(options.filePath)])
 
   await visitInOrder(options.paths, async sourcePath => {
     if (isCancelled(options.signal)) {
@@ -213,11 +214,13 @@ async function collectCssVarSourceFilePaths(
         break
       }
 
-      if (!isCssLikeSourcePath(candidate) || seen.has(candidate)) {
+      const identity = getWorkspacePathIdentity(candidate)
+
+      if (!isCssLikeSourcePath(candidate) || seen.has(identity)) {
         continue
       }
 
-      seen.add(candidate)
+      seen.add(identity)
       filePaths.push(candidate)
     }
 

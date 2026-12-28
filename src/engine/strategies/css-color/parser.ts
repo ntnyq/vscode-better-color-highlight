@@ -253,19 +253,6 @@ function parseAbsoluteFunction(
 }
 
 /**
- * Parse one complete hwb() expression.
- *
- * @param source - Entire function call including its name and parentheses.
- * @returns Parsed HWB coordinates, or null for another function or invalid
- *   syntax.
- */
-export function parseHwbColor(source: string): CssColorValue | null {
-  const envelope = parseFunctionEnvelope(source.trim())
-
-  return envelope?.name === 'hwb' ? parseCssColorExpression(source) : null
-}
-
-/**
  * Format a parsed color for the extension's decoration contract.
  *
  * @param color - Parsed coordinates and missing-component flags.
@@ -345,7 +332,7 @@ function findMatchingParenthesis(text: string, openIndex: number): number {
  * Parse a CSS HEX literal into normalized sRGB channels and alpha.
  */
 function parseHexColor(source: string): CssColorValue | null {
-  if (!/^#[a-f\d]{3,4}(?:[a-f\d]{2}){0,2}$/iu.test(source)) {
+  if (!source.startsWith('#')) {
     return null
   }
 

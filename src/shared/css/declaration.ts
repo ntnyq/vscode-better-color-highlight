@@ -17,7 +17,7 @@ export interface ParsedCssDeclarationValue {
  * Terminal priority marker with optional CSS comments and whitespace.
  */
 const IMPORTANT_SUFFIX_REGEX =
-  /!\s*(?:\/\*[\s\S]*?\*\/\s*)*important(?:\s|\/\*[\s\S]*?\*\/)*$/iu
+  /!\s*(?:\/\*(?:[^*]|\*(?!\/))*\*\/\s*)*important(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*$/iu
 
 /**
  * Separate a CSS declaration value from its terminal `!important` priority.

@@ -11,7 +11,6 @@ import { findJsonDesignTokens } from '../../../src/engine/strategies/design-toke
 import { findYamlDesignTokens } from '../../../src/engine/strategies/design-tokens/yaml-strategy'
 import { findHexRGBA, findHexARGB } from '../../../src/engine/strategies/hex'
 import { findHslNoFunction } from '../../../src/engine/strategies/hsl-no-fn'
-import { findHwb } from '../../../src/engine/strategies/hwb'
 import { findNamedColors } from '../../../src/engine/strategies/named-colors'
 import { findRgbNoFunction } from '../../../src/engine/strategies/rgb-no-fn'
 import { findSwiftColors } from '../../../src/engine/strategies/swift-colors'
@@ -75,7 +74,6 @@ describe('getStrategies', () => {
 
     expect(strategies).toContain(findHexRGBA)
     expect(strategies).toContain(findColorFunctions)
-    expect(strategies).toContain(findHwb)
   })
 
   it('includes Tailwind theme colors for non-JSON languages', () => {
@@ -141,13 +139,18 @@ describe('getStrategies', () => {
     expect(strategies).not.toContain(findNamedColors)
   })
 
+  it('keeps JSON keys and partial strings out of broad word matching', () => {
+    expect(
+      getStrategies('json', { ...defaultConfig, matchWords: true }),
+    ).toStrictEqual([findJsonDesignTokens])
+  })
+
   it('uses JSON design token strategy for json documents', () => {
     const strategies = getStrategies('json', defaultConfig)
 
     expect(strategies).toContain(findJsonDesignTokens)
     expect(strategies).not.toContain(findHexRGBA)
     expect(strategies).not.toContain(findColorFunctions)
-    expect(strategies).not.toContain(findHwb)
     expect(strategies).not.toContain(findTailwindThemeColors)
   })
 
@@ -157,7 +160,6 @@ describe('getStrategies', () => {
     expect(strategies).toContain(findJsonDesignTokens)
     expect(strategies).not.toContain(findHexRGBA)
     expect(strategies).not.toContain(findColorFunctions)
-    expect(strategies).not.toContain(findHwb)
   })
 
   it('highlights plaintext .tokens documents with the JSON strategy', async () => {
@@ -207,7 +209,6 @@ describe('getStrategies', () => {
     expect(strategies).not.toContain(findJsonDesignTokens)
     expect(strategies).not.toContain(findHexRGBA)
     expect(strategies).not.toContain(findColorFunctions)
-    expect(strategies).not.toContain(findHwb)
   })
 
   it('excludes bare RGB and HSL strategies for json documents', () => {

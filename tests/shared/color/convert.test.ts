@@ -38,6 +38,14 @@ describe('hexToRgb', () => {
     expect(hexToRgb('#ff00000000')).toBeNull()
   })
 
+  it.each(['#fg0000', '#xxxx', '0x80fa0z11', '#az1'])(
+    'rejects invalid digits in %s',
+    hex => {
+      expect(hexToRgb(hex)).toBeNull()
+      expect(hexARGBToRgb(hex)).toBeNull()
+    },
+  )
+
   it('handles 0x prefix', () => {
     expect(hexToRgb('0xff0000')).toStrictEqual({ r: 255, g: 0, b: 0 })
   })

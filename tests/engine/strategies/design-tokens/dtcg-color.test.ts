@@ -4,6 +4,8 @@ import { resolveDtcgColor } from '../../../../src/engine/strategies/design-token
 describe('resolveDtcgColor', () => {
   it.each([
     ['srgb', [1, 0, 0], 'rgb(255, 0, 0)'],
+    ['srgb', [0.5, 0.5, 0.5], 'rgb(128, 128, 128)'],
+    ['srgb', [0.5, 0, 0], 'rgb(128, 0, 0)'],
     ['srgb-linear', [1, 0, 0], 'rgb(255, 0, 0)'],
     ['hsl', [0, 1, 0.5], 'rgb(255, 0, 0)'],
     ['hwb', [0, 0, 0], 'rgb(255, 0, 0)'],
@@ -46,6 +48,7 @@ describe('resolveDtcgColor', () => {
     { colorSpace: 'unknown', components: [1, 0, 0] },
     { colorSpace: 'srgb', components: [1, 0] },
     { colorSpace: 'srgb', components: [1, Number.NaN, 0] },
+    { colorSpace: 'oklab', components: [0.5, 1e200, 1e200] },
     null,
   ])('rejects invalid structured colors %#', value => {
     expect(resolveDtcgColor(value)).toBeNull()

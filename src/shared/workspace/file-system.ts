@@ -75,9 +75,13 @@ export function resolveWorkspaceGlob(
   const path = value.replaceAll('\\', '/')
 
   if (!isAbsoluteWorkspacePath(path) && baseFilePath !== undefined) {
+    // RelativePattern matches descendants of its base directory. Resolve
+    // leading dot segments here so the pattern starts below that directory.
+    const prefix = /^(?:\.{1,2}\/)+/u.exec(path)?.[0] ?? ''
+
     return {
-      basePath: dirnameWorkspacePath(baseFilePath),
-      pattern: path,
+      basePath: joinWorkspacePath(dirnameWorkspacePath(baseFilePath), prefix),
+      pattern: path.slice(prefix.length),
     }
   }
 

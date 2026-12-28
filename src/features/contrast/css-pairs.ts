@@ -7,7 +7,6 @@ import {
   findHexARGB,
   findHexRGBA,
   findColorFunctions,
-  findHwb,
   findNamedColors,
   findCssVars,
   findLessVars,
@@ -230,7 +229,6 @@ function cssDetectors(context: StrategyContext) {
   const detectors: ColorDetector[] = [
     context.useARGB === true ? findHexARGB : findHexRGBA,
     findColorFunctions,
-    findHwb,
   ]
 
   if (context.namedColorMatchMode !== 'never') {

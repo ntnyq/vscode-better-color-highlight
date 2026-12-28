@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { findColorFunctions } from '../../../../src/engine/strategies/color-functions'
-import { findHwb } from '../../../../src/engine/strategies/hwb'
 
 describe('css color 4 syntax', () => {
   it.each([
@@ -66,7 +65,7 @@ describe('css color 4 syntax', () => {
   it('accepts modern hwb syntax with missing components', () => {
     const source = 'hwb(none none none / none)'
 
-    expect(findHwb(source)).toStrictEqual([
+    expect(findColorFunctions(source)).toStrictEqual([
       {
         start: 0,
         end: source.length,
@@ -77,7 +76,7 @@ describe('css color 4 syntax', () => {
 
   it('accepts modern number channels for HSL and HWB', () => {
     expect(findColorFunctions('hsl(0 100 50)')[0].color).toBe('rgb(255, 0, 0)')
-    expect(findHwb('hwb(0 0 0)')[0].color).toBe('rgb(255, 0, 0)')
+    expect(findColorFunctions('hwb(0 0 0)')[0].color).toBe('rgb(255, 0, 0)')
   })
 
   it('keeps alpha optional for both legacy function aliases', () => {
@@ -90,7 +89,7 @@ describe('css color 4 syntax', () => {
   it.each(['hwb(0, 0%, 0%)', 'hwb(0 0% 0%, 0.5)'])(
     'rejects legacy hwb syntax %s',
     source => {
-      expect(findHwb(source)).toStrictEqual([])
+      expect(findColorFunctions(source)).toStrictEqual([])
     },
   )
 })

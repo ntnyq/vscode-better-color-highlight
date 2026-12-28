@@ -24,6 +24,23 @@ describe('findNamedColors', () => {
     ])
   })
 
+  it('ignores keywords and declaration boundaries in comments and strings', () => {
+    const text =
+      '.a { color: /* red; */ blue; content: "green"; background: black }'
+
+    expect(
+      findNamedColors(text, { languageId: 'css' }).map(match =>
+        text.slice(match.start, match.end),
+      ),
+    ).toStrictEqual(['blue', 'black'])
+  })
+
+  it('handles dense declarations and resets at the next selector', () => {
+    const text = `.a { color: ${'red '.repeat(20000)}; } .blue {}`
+
+    expect(findNamedColors(text, { languageId: 'css' })).toHaveLength(20000)
+  })
+
   it('finds named color "red"', () => {
     const result = findNamedColors('color: red;')
 

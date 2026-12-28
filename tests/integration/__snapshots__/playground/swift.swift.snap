@@ -4,7 +4,6 @@
   "strategyNames": [
     "findHexRGBA",
     "findColorFunctions",
-    "findHwb",
     "findTailwindThemeColors",
     "findNamedColors",
     "findRgbNoFunction",
